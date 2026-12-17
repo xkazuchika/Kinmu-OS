@@ -50,7 +50,7 @@ Kinmu-OSは、従業員100名以下の組織を対象にしたセルフホスト
 
 ## ローカル開発
 
-Node.js 22、pnpm 11、Docker/Colimaが必要です。
+Node.js 26、pnpm 11、Docker/Colimaが必要です。
 Compose v2の `docker compose` と互換性のある `docker-compose` のどちらでも運用スクリプトを利用できます。
 
 ```sh

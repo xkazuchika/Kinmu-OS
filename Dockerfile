@@ -1,9 +1,11 @@
-FROM node:22-alpine AS base
+FROM node:26-alpine AS base
 
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 
-RUN corepack enable
+# Node.js 25+ no longer bundles Corepack; install a pinned copy so
+# package.json "packageManager" keeps selecting the pnpm version.
+RUN npm install --global corepack@0.37.0 && corepack enable
 WORKDIR /app
 
 FROM base AS dependencies
@@ -35,7 +37,7 @@ COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 RUN pnpm build
 
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 
 ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0
