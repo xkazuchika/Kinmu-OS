@@ -10,3 +10,9 @@ pnpm-debug.log*
 backups/
 playwright-report/
 test-results/
+
+# OpenSpec generated agent skills (local only; regenerate with `openspec update`)
+.agents/
+.claude/skills/
+.codex/
+.opencode/
