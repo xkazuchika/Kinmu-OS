@@ -1,7 +1,9 @@
 # overtime-work-request Specification
 
 ## Purpose
-TBD - created by archiving change add-overtime-and-holiday-work-requests. Update Purpose after archive.
+
+従業員が残業・休日出勤を適用日付きポリシーに沿って申請し、権限者が単段階で審査したうえで、承認内容と勤怠実績の差異を月次締め前に把握できるようにするための要件を定義する。法令適合は自動判定しない。
+
 ## Requirements
 ### Requirement: 適用日付き残業申請ポリシー
 所有者または労務管理者は、適用開始日、申請時刻の入力単位、事前申請要否、実績差異の許容分数、未解決差異を月次締めの阻害要因にするかを持つ残業申請ポリシーを管理できなければならない（MUST）。システムは対象勤務日に有効な最新ポリシーを使用し、管理者がドラフトの影響範囲を確認して有効化するまで既存組織の勤怠・締め挙動を変更してはならない（MUST）。

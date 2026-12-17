@@ -1,7 +1,9 @@
 # approval-operations Specification
 
 ## Purpose
-TBD - created by archiving change strengthen-request-approval-operations. Update Purpose after archive.
+
+休暇、勤怠修正、残業・休日出勤の申請について、適用日付きの部署別承認経路、提出時に固定する承認ケース、横断承認受信箱、期間限定の引継ぎと再割当、差し戻し・再申請、管理者代理作成を、権限と監査証跡を保って運用するための要件を定義する。
+
 ## Requirements
 ### Requirement: 適用日付きの部署別承認経路
 所有者または労務管理者は、組織内の部署と休暇、勤怠修正、残業・休日出勤の申請種別ごとに、`approver`、`hr_admin`、`owner`のいずれかの有効利用者一人、適用開始・終了日、任意の対応期限日数を持つ単段階承認経路を管理できなければならない（MUST）。同じ部署、申請種別、日付に複数の主担当を有効にしてはならず、経路未設定時は所有者または労務管理者が審査できる既存動作を維持しなければならない（MUST）。

@@ -1,7 +1,9 @@
 # in-app-notifications Specification
 
 ## Purpose
-TBD - created by archiving change add-overtime-and-holiday-work-requests. Update Purpose after archive.
+
+申請・審査・承認運用のイベントと日次の要対応リマインダーを、組織境界と現在の権限に限定したアプリ内通知として届け、未読・既読管理と対象画面への安全な導線を提供するための要件を定義する。
+
 ## Requirements
 ### Requirement: 申請イベントからのアプリ内通知
 システムは、残業・休日出勤申請の提出時に同一組織の審査権限者へ、承認・却下時に申請者へ、取消時に関係する審査権限者へアプリ内通知を作成しなければならない（MUST）。通知作成は対象操作と同じトランザクションで完了し、操作が取り消された場合に通知だけを残してはならない（MUST）。
