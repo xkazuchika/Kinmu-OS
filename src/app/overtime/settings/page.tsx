@@ -17,6 +17,7 @@ import {
   TaskContext,
   Toast,
 } from "@/components/ui";
+import { formatWorkDate } from "@/lib/date-format";
 
 type Policy = {
   activatedAt: string | null;
@@ -164,6 +165,7 @@ export default function OvertimeSettingsPage() {
         申請単位・事前申請・実績差異と月次締めの扱いを適用日付きで管理します。
       </PageHeader>
       <TaskContext
+        screenId="overtime.settings"
         completion="ドラフトを保存し、影響範囲を確認して従業員へ有効化します。"
         prerequisites={["適用開始日より前の締め済み月には反映されません。"]}
       />
@@ -289,7 +291,7 @@ export default function OvertimeSettingsPage() {
                       {statusLabels[policy.status]}
                     </span>
                   </td>
-                  <td data-label="適用開始">{policy.effectiveFrom}</td>
+                  <td data-label="適用開始">{formatWorkDate(policy.effectiveFrom)}</td>
                   <td data-label="入力単位">{policy.minuteIncrement}分</td>
                   <td data-label="事前申請">{policy.requirePriorApproval ? "必須" : "事後可"}</td>
                   <td data-label="許容差異">±{policy.allowedDeviationMinutes}分</td>
@@ -319,7 +321,7 @@ export default function OvertimeSettingsPage() {
             <dl className="review-facts">
               <div>
                 <dt>適用開始</dt>
-                <dd>{activation.policy.effectiveFrom}</dd>
+                <dd>{formatWorkDate(activation.policy.effectiveFrom)}</dd>
               </div>
               <div>
                 <dt>対象従業員</dt>

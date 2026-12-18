@@ -6,6 +6,8 @@ import { ChangeEvent, useCallback, useEffect, useRef, useState } from "react";
 import { PayrollExportNav, PayrollStatus } from "@/components/payroll-export-nav";
 import { Button, ConfirmDialog, EmptyState, PageHeader, Toast } from "@/components/ui";
 import type { PayrollProfile } from "@/lib/payroll-ui-types";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { formatDate } from "@/lib/date-format";
 
 const statusLabel = { archived: "アーカイブ", draft: "ドラフト", published: "公開済み" } as const;
 
@@ -14,6 +16,7 @@ async function responsePayload(response: Response) {
 }
 
 export default function PayrollProfilesPage() {
+  const timezone = useOrganizationTimezone();
   const archiveButtonRef = useRef<HTMLButtonElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const [profiles, setProfiles] = useState<PayrollProfile[]>([]);
@@ -172,7 +175,7 @@ export default function PayrollProfilesPage() {
                   </div>
                   <div>
                     <dt>更新</dt>
-                    <dd>{new Date(profile.updatedAt).toLocaleDateString("ja-JP")}</dd>
+                    <dd>{formatDate(profile.updatedAt, timezone)}</dd>
                   </div>
                 </dl>
               </div>

@@ -4,7 +4,13 @@ import { hash, verify } from "@node-rs/argon2";
 import { and, eq, gt, isNull } from "drizzle-orm";
 
 import type { AppDatabase } from "@/lib/db/client";
-import { initialSetupLinks, userCredentials, userSessions, users } from "@/lib/db/schema";
+import {
+  initialSetupLinks,
+  organizations,
+  userCredentials,
+  userSessions,
+  users,
+} from "@/lib/db/schema";
 import { loadEnvironment } from "@/lib/env";
 
 const SESSION_LIFETIME_SECONDS = 7 * 24 * 60 * 60;
@@ -169,6 +175,41 @@ export async function sessionForToken(db: AppDatabase, token: string | undefined
     })
     .from(userSessions)
     .innerJoin(users, eq(users.id, userSessions.userId))
+    .where(
+      and(
+        eq(userSessions.tokenHash, hashToken(token)),
+        gt(userSessions.expiresAt, new Date()),
+        isNull(userSessions.revokedAt),
+        eq(users.status, "active"),
+      ),
+    )
+    .limit(1);
+
+  return session;
+}
+
+/**
+ * Session lookup for page shells: the same query as `sessionForToken`, joined
+ * with the organization so screens can format dates in its timezone without
+ * another round trip.
+ */
+export async function shellSessionForToken(db: AppDatabase, token: string | undefined) {
+  if (!token) {
+    return undefined;
+  }
+
+  const [session] = await db
+    .select({
+      displayName: users.displayName,
+      expiresAt: userSessions.expiresAt,
+      organizationId: users.organizationId,
+      organizationTimezone: organizations.timezone,
+      role: users.role,
+      userId: users.id,
+    })
+    .from(userSessions)
+    .innerJoin(users, eq(users.id, userSessions.userId))
+    .innerJoin(organizations, eq(organizations.id, users.organizationId))
     .where(
       and(
         eq(userSessions.tokenHash, hashToken(token)),

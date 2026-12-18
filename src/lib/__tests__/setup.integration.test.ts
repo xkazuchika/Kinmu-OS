@@ -11,7 +11,7 @@ import {
   users,
   workCalendarPatterns,
 } from "@/lib/db/schema";
-import { activateSetupLink, sessionForToken } from "@/lib/auth";
+import { activateSetupLink, sessionForToken, shellSessionForToken } from "@/lib/auth";
 import { InitialSetupError, initializeOrganization } from "@/lib/setup";
 import { createUserWithSetupLink, setUserEnabled } from "@/lib/users";
 
@@ -119,6 +119,11 @@ describeDatabase("initializeOrganization", () => {
 
     expect(setupLink.expiresAt.getTime()).toBeGreaterThan(Date.now());
     expect((await sessionForToken(client.db, session.token))?.userId).toBe(issued.user.id);
+    await expect(shellSessionForToken(client.db, session.token)).resolves.toMatchObject({
+      organizationId: organization.id,
+      organizationTimezone: "Asia/Tokyo",
+      userId: issued.user.id,
+    });
 
     await setUserEnabled(client.db, {
       enabled: false,
@@ -127,6 +132,7 @@ describeDatabase("initializeOrganization", () => {
     });
 
     await expect(sessionForToken(client.db, session.token)).resolves.toBeUndefined();
+    await expect(shellSessionForToken(client.db, session.token)).resolves.toBeUndefined();
     await expect(
       activateSetupLink(client.db, ownerSetupToken, "another-long-password"),
     ).resolves.toMatchObject({ token: expect.any(String) });

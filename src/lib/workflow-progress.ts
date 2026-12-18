@@ -167,3 +167,21 @@ export function monthlyWorkflowProgress(facts: MonthlyFacts) {
     },
   ]);
 }
+
+export type HomeNextStep = Readonly<{
+  phase: "initial" | "monthly";
+  step: WorkflowStep;
+}>;
+
+/**
+ * The single "次にやること" shown on the management home: unfinished initial
+ * setup always comes first, then the current month's work.
+ */
+export function homeNextStep(
+  initial: WorkflowProgress,
+  monthly: WorkflowProgress,
+): HomeNextStep | undefined {
+  if (initial.current) return { phase: "initial", step: initial.current };
+  if (monthly.current) return { phase: "monthly", step: monthly.current };
+  return undefined;
+}

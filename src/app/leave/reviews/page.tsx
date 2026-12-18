@@ -13,6 +13,8 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { formatDateTime, formatWorkDate } from "@/lib/date-format";
 
 type Employee = { displayName: string; employeeNumber: string; id: string };
 type RequestStatus = "approved" | "cancelled" | "pending" | "rejected";
@@ -62,6 +64,7 @@ async function result(response: Response) {
 }
 
 export default function LeaveReviewPage() {
+  const timezone = useOrganizationTimezone();
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [status, setStatus] = useState<RequestStatus>("pending");
@@ -209,7 +212,7 @@ export default function LeaveReviewPage() {
                     >
                       <span>
                         <strong>{employeeLabel(employees, request.employeeId)}</strong>
-                        <small>{new Date(request.createdAt).toLocaleString("ja-JP")}</small>
+                        <small>{formatDateTime(request.createdAt, timezone)}</small>
                       </span>
                       <span>
                         {request.leaveTypeName}
@@ -258,7 +261,7 @@ export default function LeaveReviewPage() {
                       );
                       return (
                         <tr key={day.workDate}>
-                          <td>{day.workDate}</td>
+                          <td>{formatWorkDate(day.workDate)}</td>
                           <td>{day.units === 2 ? "全日" : "半日"}</td>
                           <td>
                             {schedule?.calendarLabel ?? "—"}
@@ -297,7 +300,7 @@ export default function LeaveReviewPage() {
                 </dl>
                 {detail.existingLeave ? (
                   <Toast tone="error">
-                    {detail.existingLeave.workDate}に別の休暇申請があります。
+                    {formatWorkDate(detail.existingLeave.workDate)}に別の休暇申請があります。
                   </Toast>
                 ) : null}
                 {detail.request.status === "pending" ? (

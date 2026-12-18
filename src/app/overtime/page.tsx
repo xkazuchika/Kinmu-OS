@@ -19,6 +19,7 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import { formatWorkDate } from "@/lib/date-format";
 
 type RequestStatus = "approved" | "cancelled" | "pending" | "rejected";
 type RequestKind = "holiday_work" | "overtime";
@@ -206,6 +207,7 @@ export default function OvertimePage() {
         勤務予定を確認して、所定時間外の勤務を申請します。
       </PageHeader>
       <TaskContext
+        screenId="overtime"
         blockers={policy ? [] : ["有効な残業申請ルールがありません。"]}
         completion="勤務予定と申請分数を確認し、審査へ提出します。"
         prerequisites={["対象日の勤務予定と、予定する開始・終了時刻を確認してください。"]}
@@ -241,7 +243,7 @@ export default function OvertimePage() {
             </div>
             <div>
               <dt>適用開始</dt>
-              <dd>{policy.effectiveFrom}</dd>
+              <dd>{formatWorkDate(policy.effectiveFrom)}</dd>
             </div>
           </dl>
         ) : (
@@ -356,7 +358,7 @@ export default function OvertimePage() {
             <tbody>
               {requests.map((request) => (
                 <tr key={request.id}>
-                  <td data-label="勤務日">{request.workDate}</td>
+                  <td data-label="勤務日">{formatWorkDate(request.workDate)}</td>
                   <td data-label="区分・時間">
                     {kindLabels[request.kind]}
                     <br />

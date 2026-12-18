@@ -6,6 +6,8 @@ import { useCallback, useEffect, useState } from "react";
 import { PayrollExportNav, PayrollStatus } from "@/components/payroll-export-nav";
 import { EmptyState, Field, PageHeader, Toast } from "@/components/ui";
 import type { PayrollProfile, PayrollProfileVersion, PayrollRun } from "@/lib/payroll-ui-types";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { formatDateTime } from "@/lib/date-format";
 
 type Closing = {
   payrollExport: {
@@ -25,6 +27,7 @@ const statusCopy = {
 } as const;
 
 export default function PayrollExportHomePage() {
+  const timezone = useOrganizationTimezone();
   const [month, setMonth] = useState(currentMonth());
   const [closing, setClosing] = useState<Closing>();
   const [profiles, setProfiles] = useState<PayrollProfile[]>([]);
@@ -191,7 +194,7 @@ export default function PayrollExportHomePage() {
                 </strong>
                 <span>
                   {closing.payrollExport.latestRun.rowCount}名・
-                  {new Date(closing.payrollExport.latestRun.generatedAt).toLocaleString("ja-JP")}
+                  {formatDateTime(closing.payrollExport.latestRun.generatedAt, timezone)}
                 </span>
               </div>
               <Link href={`/payroll-exports/runs#${closing.payrollExport.latestRun.id}`}>

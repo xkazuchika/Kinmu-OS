@@ -12,6 +12,7 @@ import {
   TaskContext,
   Toast,
 } from "@/components/ui";
+import { formatWorkDate } from "@/lib/date-format";
 
 type Department = { active: boolean; id: string; name: string };
 type User = {
@@ -135,6 +136,7 @@ export default function ApprovalRoutesPage() {
         部署と申請種別ごとに、一人の主担当者と適用期間を設定します。
       </PageHeader>
       <TaskContext
+        screenId="settings.approval-routes"
         completion="期間が重ならないことを確認し、今後提出される申請の担当を保存します。"
         prerequisites={[
           "部署と承認担当者の利用者を先に登録してください。",
@@ -265,7 +267,8 @@ export default function ApprovalRoutesPage() {
                   <td data-label="申請種別">{requestTypeLabels[route.requestType]}</td>
                   <td data-label="担当者">{route.approverDisplayName}</td>
                   <td data-label="適用期間">
-                    {route.effectiveFrom} 〜 {route.effectiveTo ?? "終了日なし"}
+                    {formatWorkDate(route.effectiveFrom)}〜
+                    {route.effectiveTo ? formatWorkDate(route.effectiveTo) : "終了日なし"}
                   </td>
                   <td data-label="期限">{route.dueDays ? `${route.dueDays}日` : "期限なし"}</td>
                   <td data-label="操作">

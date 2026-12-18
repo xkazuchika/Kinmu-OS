@@ -13,6 +13,7 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import { formatWorkDate } from "@/lib/date-format";
 
 type Employee = { displayName: string; employeeNumber: string; id: string };
 type Pattern = {
@@ -151,7 +152,7 @@ export default function WorkCalendarPage() {
     });
     if (!payload) return;
     setActivation(undefined);
-    setSuccess(`${activation.effectiveFrom}から勤務カレンダーを有効化しました。`);
+    setSuccess(`${formatWorkDate(activation.effectiveFrom)}から勤務カレンダーを有効化しました。`);
     await load();
   }
 
@@ -260,7 +261,7 @@ export default function WorkCalendarPage() {
             <tbody>
               {patterns.map((pattern) => (
                 <tr key={pattern.id}>
-                  <td>{pattern.effectiveFrom}</td>
+                  <td>{formatWorkDate(pattern.effectiveFrom)}</td>
                   <td>
                     {pattern.status === "active"
                       ? "有効"
@@ -458,7 +459,8 @@ export default function WorkCalendarPage() {
         title="勤務カレンダーを有効化しますか？"
       >
         <p>
-          {activation?.effectiveFrom}から在籍従業員{activation?.employeeCount}
+          {activation ? formatWorkDate(activation.effectiveFrom) : ""}から在籍従業員
+          {activation?.employeeCount}
           名へ適用します。過去へは遡りません。
         </p>
       </ConfirmDialog>

@@ -14,6 +14,7 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import { formatWorkDate } from "@/lib/date-format";
 
 type LeaveType = {
   active: boolean;
@@ -306,7 +307,8 @@ export default function LeaveManagementPage() {
                   {leaveType.requestable ? "申請可" : "申請不可"}
                 </td>
                 <td>
-                  {leaveType.effectiveFrom}〜{leaveType.effectiveTo ?? "期限なし"}
+                  {formatWorkDate(leaveType.effectiveFrom)}〜
+                  {leaveType.effectiveTo ? formatWorkDate(leaveType.effectiveTo) : "期限なし"}
                 </td>
                 <td>{leaveType.active ? "有効" : "無効"}</td>
                 <td>

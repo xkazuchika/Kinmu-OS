@@ -6,6 +6,7 @@ import type { SessionActor } from "@/lib/authorization";
 import { createDatabaseClient } from "@/lib/db/client";
 import {
   absenceRecords,
+  approvalCases,
   attendanceDays,
   attendanceEvents,
   attendanceMonthPeriods,
@@ -32,6 +33,7 @@ import {
   previewLeaveRequest,
   rejectLeaveRequest,
 } from "@/lib/leave-requests";
+import { expectSnapshotsFullyDescribed } from "@/lib/__tests__/approval-snapshot-coverage";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeDatabase = databaseUrl ? describe : describe.skip;
@@ -264,6 +266,10 @@ describeDatabase("leave request review and absence", () => {
       to: "2026-07-21",
       unit: "full_day",
     });
+    await expectSnapshotsFullyDescribed(
+      client.db,
+      eq(approvalCases.leaveRequestId, created.request.id),
+    );
     await expect(getLeaveReviewDetail(client.db, admin, created.request.id)).resolves.toMatchObject(
       {
         days: [expect.objectContaining({ units: 2 }), expect.objectContaining({ units: 2 })],

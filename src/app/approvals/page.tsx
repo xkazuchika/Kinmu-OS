@@ -12,6 +12,8 @@ import {
   TaskContext,
   Toast,
 } from "@/components/ui";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { formatDate, formatWorkDate } from "@/lib/date-format";
 
 type ApprovalItem = {
   ageDays: number;
@@ -45,6 +47,7 @@ const statusLabels = {
 } as const;
 
 export default function ApprovalInboxPage() {
+  const timezone = useOrganizationTimezone();
   const [items, setItems] = useState<ApprovalItem[]>([]);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string>();
@@ -104,6 +107,7 @@ export default function ApprovalInboxPage() {
         勤怠修正、休暇、残業・休日出勤を、対応期限の近い順にまとめて確認します。
       </PageHeader>
       <TaskContext
+        screenId="approvals"
         completion="申請内容と前提を確認し、承認・差し戻し・却下のいずれかを記録します。"
         prerequisites={[
           "まず「対応可能」を確認します。未割当は所有者・労務管理者が担当を判断します。",
@@ -197,7 +201,7 @@ export default function ApprovalInboxPage() {
                     {item.employeeDisplayName}
                     <small>{item.departmentName ?? "部署未設定"}</small>
                   </td>
-                  <td data-label="対象日">{item.targetDate}</td>
+                  <td data-label="対象日">{formatWorkDate(item.targetDate)}</td>
                   <td data-label="担当・期限">
                     {item.needsReassignment
                       ? "要再割当"
@@ -206,7 +210,7 @@ export default function ApprovalInboxPage() {
                         : "未割当"}
                     <small>
                       {item.dueAt
-                        ? `${item.overdue ? "期限超過: " : "期限: "}${new Date(item.dueAt).toLocaleDateString("ja-JP")}`
+                        ? `${item.overdue ? "期限超過: " : "期限: "}${formatDate(item.dueAt, timezone)}`
                         : "期限なし"}
                     </small>
                   </td>

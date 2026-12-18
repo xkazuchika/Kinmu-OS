@@ -18,6 +18,7 @@ import {
   Toast,
 } from "@/components/ui";
 import { formErrorFromResponse, type FormErrorPresentation } from "@/lib/form-errors";
+import { formatWorkDate } from "@/lib/date-format";
 
 type Employee = { displayName: string; id: string };
 type Rule = {
@@ -97,6 +98,7 @@ export default function WorkRulesPage() {
         適用開始日付きの組織既定・従業員別ルールを管理します。
       </PageHeader>
       <TaskContext
+        screenId="attendance.rules"
         completion="対象と適用開始日を確認し、勤務ルールを保存します。"
         prerequisites={["従業員別ルールを使う場合は、先に従業員を登録してください。"]}
       />
@@ -259,7 +261,7 @@ export default function WorkRulesPage() {
                   </td>
                   <td data-label="休憩">{rule.scheduledBreakMinutes}分</td>
                   <td data-label="所定">{rule.dailyStandardMinutes}分</td>
-                  <td data-label="適用開始">{rule.effectiveFrom}</td>
+                  <td data-label="適用開始">{formatWorkDate(rule.effectiveFrom)}</td>
                 </tr>
               ))}
             </tbody>

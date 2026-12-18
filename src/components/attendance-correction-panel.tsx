@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { useUnsavedChanges } from "@/components/form-state";
 import { ClockIcon } from "@/components/icons";
 import { AsyncButton, Button, Field, SelectField, TextareaField, Toast } from "@/components/ui";
+import { dateTimeInputValue, formatWorkDate } from "@/lib/date-format";
 
 type PunchType = "break_end" | "break_start" | "clock_in" | "clock_out";
 type EventEntry = { id: string; occurredAt: string; type: PunchType };
@@ -98,17 +99,7 @@ const overtimeStatusLabels = {
 } as const;
 
 function dateTimeInZone(iso: string, timezone: string) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    day: "2-digit",
-    hour: "2-digit",
-    hour12: false,
-    minute: "2-digit",
-    month: "2-digit",
-    timeZone: timezone,
-    year: "numeric",
-  }).formatToParts(new Date(iso));
-  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}`;
+  return dateTimeInputValue(iso, timezone);
 }
 
 function zonedDateTimeToIso(value: string, timezone: string) {
@@ -288,7 +279,7 @@ export function AttendanceCorrectionPanel({
             <article key={day.id}>
               <div className="attendance-day-heading">
                 <div>
-                  <strong>{day.workDate}</strong>
+                  <strong>{formatWorkDate(day.workDate)}</strong>
                   <span>
                     {day.operationalStatus
                       ? operationalStatusLabels[day.operationalStatus]
@@ -342,7 +333,10 @@ export function AttendanceCorrectionPanel({
                   ) : null}
                 </div>
               ) : null}
-              <ol className="attendance-event-list" aria-label={`${day.workDate}の有効打刻`}>
+              <ol
+                className="attendance-event-list"
+                aria-label={`${formatWorkDate(day.workDate)}の有効打刻`}
+              >
                 {day.events.map((event) => (
                   <li key={event.id}>
                     <span>{eventLabels[event.type]}</span>
@@ -392,7 +386,7 @@ export function AttendanceCorrectionPanel({
           <div className="correction-editor">
             <header>
               <div>
-                <span className="correction-eyebrow">{editingDay.workDate}</span>
+                <span className="correction-eyebrow">{formatWorkDate(editingDay.workDate)}</span>
                 <h3>希望する打刻を編集</h3>
               </div>
               <Button onClick={closeEditor} type="button" variant="text">
@@ -524,7 +518,7 @@ export function AttendanceCorrectionPanel({
             {history.map((request) => (
               <li key={request.id}>
                 <div>
-                  <strong>{request.workDate}</strong>
+                  <strong>{formatWorkDate(request.workDate)}</strong>
                   <span className={`status-pill status-pill--${request.status}`}>
                     {statusLabels[request.status]}
                   </span>

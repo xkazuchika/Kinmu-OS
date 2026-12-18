@@ -17,7 +17,16 @@ import {
   TaskContext,
   TextareaField,
   Toast,
+  ViewTabPanel,
+  ViewTabs,
 } from "@/components/ui";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { formatDate, formatWorkDate } from "@/lib/date-format";
+import { leaveTransactionKindLabels } from "@/lib/display-labels";
+import { viewFromSearch } from "@/lib/view-tabs";
+
+const leaveViews = ["apply", "history"] as const;
+type LeaveView = (typeof leaveViews)[number];
 
 type LeaveType = {
   code: string;
@@ -84,6 +93,7 @@ async function responsePayload(response: Response) {
 }
 
 export default function MyLeavePage() {
+  const timezone = useOrganizationTimezone();
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
   const [balances, setBalances] = useState<Balance[]>([]);
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
@@ -93,6 +103,8 @@ export default function MyLeavePage() {
   const [cancelRequest, setCancelRequest] = useState<LeaveRequest>();
   const [error, setError] = useState<string>();
   const [success, setSuccess] = useState<string>();
+  const [submitted, setSubmitted] = useState<{ leaveTypeId: string }>();
+  const [view, setView] = useState<LeaveView>("apply");
   const [submitting, setSubmitting] = useState(false);
   const [actionContext, setActionContext] = useState({ date: "", employeeId: "" });
   useEffect(() => {
@@ -101,6 +113,7 @@ export default function MyLeavePage() {
     const employeeId = query.get("employeeId") ?? "";
     const timer = window.setTimeout(() => {
       setActionContext({ date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "", employeeId });
+      setView(viewFromSearch(query, leaveViews));
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
@@ -181,7 +194,8 @@ export default function MyLeavePage() {
     setPreview(undefined);
     setDraft(undefined);
     setDirty(false);
-    setSuccess("休暇を申請しました。残高は審査待ち分を予約済みです。");
+    setSuccess(undefined);
+    setSubmitted({ leaveTypeId: draft.leaveTypeId });
     await load();
   }
 
@@ -202,9 +216,23 @@ export default function MyLeavePage() {
       return;
     }
     setCancelRequest(undefined);
+    setSubmitted(undefined);
     setSuccess("審査待ちの休暇申請を取り消しました。");
     await load();
   }
+
+  function changeView(next: LeaveView) {
+    setView(next);
+    const query = new URLSearchParams(window.location.search);
+    if (next === "apply") query.delete("view");
+    else query.set("view", next);
+    const search = query.toString();
+    window.history.replaceState(null, "", search ? `/leave?${search}` : "/leave");
+  }
+
+  const submittedBalance = submitted
+    ? balances.find((balance) => balance.leaveType.id === submitted.leaveTypeId)
+    : undefined;
 
   return (
     <main className="registry-page feature-page">
@@ -215,16 +243,33 @@ export default function MyLeavePage() {
         利用可能な残高と対象勤務日を確認して、全日・半日の休暇を申請します。
       </PageHeader>
       <TaskContext
+        screenId="leave"
         completion="対象勤務日と申請後の残高を確認し、休暇申請を審査へ提出します。"
         prerequisites={["休暇種別と利用可能残高を確認してください。"]}
       />
       <Toast tone="error">{error}</Toast>
-      {success ? (
+      <Toast tone="success">{success}</Toast>
+      {submitted && view === "apply" ? (
         <ResultSummary
-          action={<a href="#leave-history-heading">申請履歴で確認</a>}
+          action={
+            <Button onClick={() => changeView("history")} type="button" variant="secondary">
+              申請履歴で確認
+            </Button>
+          }
           title="休暇申請を提出しました"
         >
-          {success} 審査待ちの申請として保存されました。
+          <p>審査待ちの申請として保存し、残高から予約しました。</p>
+          {submittedBalance ? (
+            <p>
+              {submittedBalance.leaveType.name}の利用可能残高:{" "}
+              <strong>
+                {submittedBalance.leaveType.consumesBalance
+                  ? days(submittedBalance.availableUnits)
+                  : "残高管理なし"}
+              </strong>
+              （審査待ち {days(submittedBalance.pendingUnits)}）
+            </p>
+          ) : null}
         </ResultSummary>
       ) : null}
 
@@ -249,7 +294,7 @@ export default function MyLeavePage() {
                 </dd>
                 <small>
                   審査待ち {days(balance.pendingUnits)}
-                  {balance.nextExpiry ? `・次回失効 ${balance.nextExpiry}` : ""}
+                  {balance.nextExpiry ? `・次回失効 ${formatWorkDate(balance.nextExpiry)}` : ""}
                 </small>
               </div>
             ))}
@@ -257,183 +302,197 @@ export default function MyLeavePage() {
         )}
       </section>
 
-      <section className="feature-section" aria-labelledby="leave-request-heading">
-        <div>
-          <h2 id="leave-request-heading">休暇を申請</h2>
-          <p>休日は自動で除外され、送信前に対象勤務日と申請後残高を確認できます。</p>
-        </div>
-        <form
-          key={actionContext.date}
-          className="feature-form"
-          onChange={() => setDirty(true)}
-          onSubmit={previewRequest}
-        >
-          <SelectField
-            description="有給・無給と、残高を消費する種別かを確認してください。"
-            id="request-leave-type"
-            label="休暇種別"
-            name="leaveTypeId"
-            required
+      <ViewTabs
+        current={view}
+        idPrefix="leave"
+        label="休暇の表示"
+        onChange={changeView}
+        views={[
+          { id: "apply", label: "申請する" },
+          { id: "history", label: "履歴" },
+        ]}
+      />
+      <ViewTabPanel current={view} idPrefix="leave" view="apply">
+        <section className="feature-section" aria-labelledby="leave-request-heading">
+          <div>
+            <h2 id="leave-request-heading">休暇を申請</h2>
+            <p>休日は自動で除外され、送信前に対象勤務日と申請後残高を確認できます。</p>
+          </div>
+          <form
+            key={actionContext.date}
+            className="feature-form"
+            onChange={() => setDirty(true)}
+            onSubmit={previewRequest}
           >
-            <option value="">選択してください</option>
-            {leaveTypes.map((leaveType) => (
-              <option key={leaveType.id} value={leaveType.id}>
-                {leaveType.name}（{leaveType.paid ? "有給" : "無給"}）
-              </option>
-            ))}
-          </SelectField>
-          <SelectField
-            description="半日は0.5日として残高から差し引かれます。"
-            id="request-unit"
-            label="申請単位"
-            name="unit"
-            required
-          >
-            <option value="full_day">全日</option>
-            <option value="half_day">半日</option>
-          </SelectField>
-          <Field
-            defaultValue={actionContext.date || today()}
-            description="休日は送信前の確認で自動的に除外されます。"
-            id="request-from"
-            label="開始日"
-            name="from"
-            required
-            type="date"
-          />
-          <Field
-            defaultValue={actionContext.date || today()}
-            id="request-to"
-            label="終了日"
-            name="to"
-            required
-            type="date"
-          />
-          <TextareaField
-            constraint="500文字以内で入力してください。"
-            example="私用のため"
-            id="request-reason"
-            label="申請理由"
-            maxLength={500}
-            name="reason"
-            required
-            rows={3}
-          />
-          <AsyncButton
-            pending={submitting}
-            pendingLabel="対象日と残高を確認しています"
-            type="submit"
-          >
-            対象日と残高を確認
-          </AsyncButton>
-        </form>
-      </section>
-
-      <section className="feature-section" aria-labelledby="leave-history-heading">
-        <div>
-          <h2 id="leave-history-heading">申請履歴</h2>
-          <p>審査待ちの申請だけを自分で取り消せます。</p>
-        </div>
-        {requests.length === 0 ? (
-          <EmptyState title="申請履歴はありません">
-            休暇申請を送信するとここに表示されます。
-          </EmptyState>
-        ) : (
-          <Table label="休暇申請履歴" responsive>
-            <thead>
-              <tr>
-                <th>申請日</th>
-                <th>休暇</th>
-                <th>理由</th>
-                <th>状態</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {requests.map((request) => (
-                <tr key={request.id}>
-                  <td data-label="申請日">
-                    {new Date(request.createdAt).toLocaleDateString("ja-JP")}
-                  </td>
-                  <td data-label="休暇">
-                    {request.leaveTypeName}
-                    <br />
-                    <small>{request.leaveTypeCode}</small>
-                  </td>
-                  <td data-label="理由">
-                    {request.reason}
-                    {request.reviewComment ? (
-                      <>
-                        <br />
-                        <small>審査コメント: {request.reviewComment}</small>
-                      </>
-                    ) : null}
-                  </td>
-                  <td data-label="状態">
-                    <span className={`status-pill status-pill--${request.status}`}>
-                      {statusLabels[request.status]}
-                    </span>
-                  </td>
-                  <td data-label="操作">
-                    {request.status === "pending" ? (
-                      <Button
-                        disabled={submitting}
-                        onClick={() => setCancelRequest(request)}
-                        type="button"
-                        variant="danger"
-                      >
-                        取り消す
-                      </Button>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                </tr>
+            <SelectField
+              description="有給・無給と、残高を消費する種別かを確認してください。"
+              id="request-leave-type"
+              label="休暇種別"
+              name="leaveTypeId"
+              required
+            >
+              <option value="">選択してください</option>
+              {leaveTypes.map((leaveType) => (
+                <option key={leaveType.id} value={leaveType.id}>
+                  {leaveType.name}（{leaveType.paid ? "有給" : "無給"}）
+                </option>
               ))}
-            </tbody>
-          </Table>
-        )}
-      </section>
-
-      <section className="feature-section" aria-labelledby="my-leave-ledger-heading">
-        <div>
-          <h2 id="my-leave-ledger-heading">残高の履歴</h2>
-          <p>付与、調整、消化、戻し、失効を時系列で確認できます。</p>
-        </div>
-        {transactions.length ? (
-          <Table label="自分の休暇台帳">
-            <thead>
-              <tr>
-                <th>日付</th>
-                <th>休暇</th>
-                <th>取引</th>
-                <th>単位</th>
-                <th>理由</th>
-              </tr>
-            </thead>
-            <tbody>
-              {transactions.map((transaction) => (
-                <tr key={transaction.id}>
-                  <td>{transaction.effectiveOn}</td>
-                  <td>
-                    {leaveTypes.find((item) => item.id === transaction.leaveTypeId)?.name ?? "休暇"}
-                  </td>
-                  <td>{transaction.kind}</td>
-                  <td>
-                    {transaction.units > 0 ? "+" : ""}
-                    {transaction.units}
-                  </td>
-                  <td>{transaction.reason}</td>
+            </SelectField>
+            <SelectField
+              description="半日は0.5日として残高から差し引かれます。"
+              id="request-unit"
+              label="申請単位"
+              name="unit"
+              required
+            >
+              <option value="full_day">全日</option>
+              <option value="half_day">半日</option>
+            </SelectField>
+            <Field
+              defaultValue={actionContext.date || today()}
+              description="休日は送信前の確認で自動的に除外されます。"
+              id="request-from"
+              label="開始日"
+              name="from"
+              required
+              type="date"
+            />
+            <Field
+              defaultValue={actionContext.date || today()}
+              id="request-to"
+              label="終了日"
+              name="to"
+              required
+              type="date"
+            />
+            <TextareaField
+              constraint="500文字以内で入力してください。"
+              example="私用のため"
+              id="request-reason"
+              label="申請理由"
+              maxLength={500}
+              name="reason"
+              required
+              rows={3}
+            />
+            <AsyncButton
+              pending={submitting}
+              pendingLabel="対象日と残高を確認しています"
+              type="submit"
+            >
+              対象日と残高を確認
+            </AsyncButton>
+          </form>
+        </section>
+      </ViewTabPanel>
+      <ViewTabPanel current={view} idPrefix="leave" view="history">
+        <section className="feature-section" aria-labelledby="leave-history-heading">
+          <div>
+            <h2 id="leave-history-heading">申請履歴</h2>
+            <p>審査待ちの申請だけを自分で取り消せます。</p>
+          </div>
+          {requests.length === 0 ? (
+            <EmptyState title="申請履歴はありません">
+              休暇申請を送信するとここに表示されます。
+            </EmptyState>
+          ) : (
+            <Table label="休暇申請履歴" responsive>
+              <thead>
+                <tr>
+                  <th>申請日</th>
+                  <th>休暇</th>
+                  <th>理由</th>
+                  <th>状態</th>
+                  <th>操作</th>
                 </tr>
-              ))}
-            </tbody>
-          </Table>
-        ) : (
-          <EmptyState title="残高履歴はありません">
-            休暇が付与されると履歴を確認できます。
-          </EmptyState>
-        )}
-      </section>
+              </thead>
+              <tbody>
+                {requests.map((request) => (
+                  <tr key={request.id}>
+                    <td data-label="申請日">{formatDate(request.createdAt, timezone)}</td>
+                    <td data-label="休暇">
+                      {request.leaveTypeName}
+                      <br />
+                      <small>{request.leaveTypeCode}</small>
+                    </td>
+                    <td data-label="理由">
+                      {request.reason}
+                      {request.reviewComment ? (
+                        <>
+                          <br />
+                          <small>審査コメント: {request.reviewComment}</small>
+                        </>
+                      ) : null}
+                    </td>
+                    <td data-label="状態">
+                      <span className={`status-pill status-pill--${request.status}`}>
+                        {statusLabels[request.status]}
+                      </span>
+                    </td>
+                    <td data-label="操作">
+                      {request.status === "pending" ? (
+                        <Button
+                          disabled={submitting}
+                          onClick={() => setCancelRequest(request)}
+                          type="button"
+                          variant="danger"
+                        >
+                          取り消す
+                        </Button>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          )}
+        </section>
+
+        <section className="feature-section" aria-labelledby="my-leave-ledger-heading">
+          <div>
+            <h2 id="my-leave-ledger-heading">残高の履歴</h2>
+            <p>付与、調整、消化、戻し、失効を時系列で確認できます。</p>
+          </div>
+          {transactions.length ? (
+            <Table label="自分の休暇台帳" responsive>
+              <thead>
+                <tr>
+                  <th>日付</th>
+                  <th>休暇</th>
+                  <th>取引</th>
+                  <th>単位</th>
+                  <th>理由</th>
+                </tr>
+              </thead>
+              <tbody>
+                {transactions.map((transaction) => (
+                  <tr key={transaction.id}>
+                    <td data-label="日付">{formatWorkDate(transaction.effectiveOn)}</td>
+                    <td data-label="休暇">
+                      {leaveTypes.find((item) => item.id === transaction.leaveTypeId)?.name ??
+                        "休暇"}
+                    </td>
+                    <td data-label="取引">
+                      {leaveTransactionKindLabels[transaction.kind] ?? transaction.kind}
+                    </td>
+                    <td data-label="単位">
+                      {transaction.units > 0 ? "+" : ""}
+                      {days(transaction.units)}
+                    </td>
+                    <td data-label="理由">{transaction.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          ) : (
+            <EmptyState title="残高履歴はありません">
+              休暇が付与されると履歴を確認できます。
+            </EmptyState>
+          )}
+        </section>
+      </ViewTabPanel>
 
       <ConfirmDialog
         confirmDisabled={submitting}
@@ -454,12 +513,16 @@ export default function MyLeavePage() {
             <ul>
               {preview.included.map((day) => (
                 <li key={day.workDate}>
-                  {day.workDate}・{day.units === 2 ? "全日" : "半日"}・{day.calendarLabel}
+                  {formatWorkDate(day.workDate)}・{day.units === 2 ? "全日" : "半日"}・
+                  {day.calendarLabel}
                 </li>
               ))}
             </ul>
             {preview.excluded.length ? (
-              <p>休日として除外: {preview.excluded.map((day) => day.workDate).join("、")}</p>
+              <p>
+                休日として除外:{" "}
+                {preview.excluded.map((day) => formatWorkDate(day.workDate)).join("、")}
+              </p>
             ) : null}
             <p>
               申請後の利用可能残高:{" "}

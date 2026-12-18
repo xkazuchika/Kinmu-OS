@@ -14,6 +14,9 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import { ApprovalSnapshot } from "@/components/approval-snapshot";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { formatDateTime, formatWorkDate, timeInputValue } from "@/lib/date-format";
 
 type RequestType = "attendance_correction" | "holiday_work" | "leave" | "overtime";
 type RequestStatus = "approved" | "cancelled" | "pending" | "rejected" | "returned";
@@ -72,13 +75,6 @@ const statusLabels = {
   rejected: "却下",
   returned: "差し戻し・修正待ち",
 } as const;
-const punchLabels: Record<string, string> = {
-  break_end: "休憩終了",
-  break_start: "休憩開始",
-  clock_in: "出勤",
-  clock_out: "退勤",
-};
-
 function dateTimeLocal(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
@@ -86,76 +82,35 @@ function dateTimeLocal(value: string) {
   return new Date(date.getTime() - offset).toISOString().slice(0, 16);
 }
 
-function localTime(value: unknown) {
-  if (typeof value !== "string") return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString("ja-JP", {
-    hour: "2-digit",
-    hour12: false,
-    minute: "2-digit",
-  });
-}
-
-function RevisionSummary({ revision }: { revision: Revision }) {
-  const snapshot = revision.snapshot;
-  const requestType = snapshot.requestType as RequestType | undefined;
+function RevisionSummary({
+  previous,
+  requestType,
+  revision,
+}: {
+  previous?: Revision;
+  requestType: RequestType;
+  revision: Revision;
+}) {
+  const timezone = useOrganizationTimezone();
   return (
     <article className="approval-revision-card">
       <header>
         <strong>第{revision.revision}版</strong>
-        <span>{new Date(revision.createdAt).toLocaleString("ja-JP")}</span>
+        <span>{formatDateTime(revision.createdAt, timezone)}</span>
       </header>
       <p>{revision.revisionReason ?? "申請内容を保存"}</p>
-      <dl className="approval-summary-list">
-        <div>
-          <dt>申請理由</dt>
-          <dd>{String(snapshot.reason ?? "記録なし")}</dd>
-        </div>
-        {requestType === "attendance_correction" ? (
-          <div>
-            <dt>希望打刻</dt>
-            <dd>
-              {(Array.isArray(snapshot.entries) ? snapshot.entries : [])
-                .filter(
-                  (entry): entry is AttendanceEntry =>
-                    typeof entry === "object" &&
-                    entry !== null &&
-                    (entry as AttendanceEntry).kind === "requested",
-                )
-                .map(
-                  (entry) =>
-                    `${punchLabels[entry.type] ?? entry.type} ${new Date(entry.occurredAt).toLocaleString("ja-JP")}`,
-                )
-                .join(" / ") || "記録なし"}
-            </dd>
-          </div>
-        ) : null}
-        {requestType === "leave" ? (
-          <div>
-            <dt>対象日</dt>
-            <dd>
-              {(Array.isArray(snapshot.days) ? snapshot.days : [])
-                .map((day) => String((day as { workDate?: string }).workDate ?? ""))
-                .filter(Boolean)
-                .join("、")}
-            </dd>
-          </div>
-        ) : null}
-        {requestType === "overtime" || requestType === "holiday_work" ? (
-          <div>
-            <dt>予定時間</dt>
-            <dd>
-              {localTime(snapshot.plannedStartAt)}〜{localTime(snapshot.plannedEndAt)}
-            </dd>
-          </div>
-        ) : null}
-      </dl>
+      <ApprovalSnapshot
+        label={`第${revision.revision}版の申請内容`}
+        previousSnapshot={previous?.snapshot}
+        requestType={requestType}
+        snapshot={revision.snapshot}
+      />
     </article>
   );
 }
 
 export default function OwnRequestDetailPage() {
+  const timezone = useOrganizationTimezone();
   const { caseId } = useParams<{ caseId: string }>();
   const [detail, setDetail] = useState<Detail>();
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
@@ -279,6 +234,8 @@ export default function OwnRequestDetailPage() {
     );
   }
 
+  const timeInput = (value: unknown) =>
+    typeof value === "string" ? timeInputValue(value, timezone) : "";
   const returned = detail.case.status === "returned";
   const cancellable = detail.case.status === "pending" || returned;
   return (
@@ -292,9 +249,10 @@ export default function OwnRequestDetailPage() {
         status={statusLabels[detail.case.status]}
         title={`${requestTypeLabels[detail.case.requestType]}申請`}
       >
-        対象日 {detail.case.targetDate}・第{detail.case.currentRevision}版
+        対象日 {formatWorkDate(detail.case.targetDate)}・第{detail.case.currentRevision}版
       </PageHeader>
       <TaskContext
+        screenId="requests.detail"
         completion={
           returned
             ? "差し戻し理由を解消した内容で再申請します。"
@@ -489,7 +447,7 @@ export default function OwnRequestDetailPage() {
                   type="date"
                 />
                 <Field
-                  defaultValue={localTime(request.plannedStartAt)}
+                  defaultValue={timeInput(request.plannedStartAt)}
                   id="startTime"
                   label="予定開始"
                   name="startTime"
@@ -497,7 +455,7 @@ export default function OwnRequestDetailPage() {
                   type="time"
                 />
                 <Field
-                  defaultValue={localTime(request.plannedEndAt)}
+                  defaultValue={timeInput(request.plannedEndAt)}
                   id="endTime"
                   label="予定終了"
                   name="endTime"
@@ -540,7 +498,12 @@ export default function OwnRequestDetailPage() {
         </div>
         <div className="approval-revision-list">
           {detail.revisions.map((revision) => (
-            <RevisionSummary key={revision.id} revision={revision} />
+            <RevisionSummary
+              key={revision.id}
+              previous={detail.revisions.find((item) => item.revision === revision.revision - 1)}
+              requestType={detail.case.requestType}
+              revision={revision}
+            />
           ))}
         </div>
       </section>

@@ -16,6 +16,7 @@ import {
 } from "react";
 
 import { UnsavedChangesProvider } from "@/components/form-state";
+import { OrganizationTimezoneProvider } from "@/components/organization-timezone";
 import {
   BellIcon,
   CalendarIcon,
@@ -316,10 +317,22 @@ function AppShellLayout({ actor, children }: { actor: ShellActor; children: Reac
   );
 }
 
-export function AppShell({ actor, children }: { actor: ShellActor; children: ReactNode }) {
+export function AppShell({
+  actor,
+  children,
+  timezone,
+  userId,
+}: {
+  actor: ShellActor;
+  children: ReactNode;
+  timezone: string;
+  userId: string;
+}) {
   return (
-    <UnsavedChangesProvider>
-      <AppShellLayout actor={actor}>{children}</AppShellLayout>
-    </UnsavedChangesProvider>
+    <OrganizationTimezoneProvider timezone={timezone} userId={userId}>
+      <UnsavedChangesProvider>
+        <AppShellLayout actor={actor}>{children}</AppShellLayout>
+      </UnsavedChangesProvider>
+    </OrganizationTimezoneProvider>
   );
 }

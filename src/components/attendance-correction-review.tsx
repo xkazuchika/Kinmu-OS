@@ -13,6 +13,9 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { formatTime, formatWorkDate } from "@/lib/date-format";
+import { punchTypeLabels } from "@/lib/display-labels";
 
 type Status = "approved" | "cancelled" | "pending" | "rejected" | "returned";
 type RequestRow = {
@@ -47,18 +50,20 @@ const statusLabels: Record<Status, string> = {
   rejected: "却下",
   returned: "差し戻し",
 };
-const eventLabels: Record<Entry["type"], string> = {
-  break_end: "休憩終了",
-  break_start: "休憩開始",
-  clock_in: "出勤",
-  clock_out: "退勤",
-};
-
-function eventText(entry: Entry) {
-  return `${eventLabels[entry.type]} ${new Date(entry.occurredAt).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" })}`;
+function eventText(entry: Entry, timezone: string, workDate: string) {
+  return `${punchTypeLabels[entry.type]} ${formatTime(entry.occurredAt, timezone, workDate)}`;
 }
 
-function EventSequence({ entries, title }: { entries: Entry[]; title: string }) {
+function EventSequence({
+  entries,
+  title,
+  workDate,
+}: {
+  entries: Entry[];
+  title: string;
+  workDate: string;
+}) {
+  const timezone = useOrganizationTimezone();
   return (
     <div className="review-sequence">
       <h3>{title}</h3>
@@ -67,7 +72,7 @@ function EventSequence({ entries, title }: { entries: Entry[]; title: string }) 
       ) : (
         <ol>
           {entries.map((entry) => (
-            <li key={entry.id}>{eventText(entry)}</li>
+            <li key={entry.id}>{eventText(entry, timezone, workDate)}</li>
           ))}
         </ol>
       )}
@@ -93,6 +98,7 @@ export function AttendanceCorrectionReview({
   const [submitting, setSubmitting] = useState(false);
   const [confirmingApproval, setConfirmingApproval] = useState(false);
   const [filterStatus, setFilterStatus] = useState(initialStatus);
+  const timezone = useOrganizationTimezone();
 
   const load = useCallback(async (parameters = new URLSearchParams({ status: "pending" })) => {
     const [requestResponse, employeeResponse] = await Promise.all([
@@ -171,18 +177,19 @@ export function AttendanceCorrectionReview({
       ),
     );
     const result: Array<{ label: string; text: string }> = [];
+    const text = (entry: Entry) => eventText(entry, timezone, detail.request.workDate);
     for (const before of original) {
       const after = before.originalEventId ? byOriginal.get(before.originalEventId) : undefined;
-      if (!after) result.push({ label: "削除", text: eventText(before) });
+      if (!after) result.push({ label: "削除", text: text(before) });
       else if (before.type !== after.type || before.occurredAt !== after.occurredAt) {
-        result.push({ label: "変更", text: `${eventText(before)} → ${eventText(after)}` });
+        result.push({ label: "変更", text: `${text(before)} → ${text(after)}` });
       }
     }
     for (const entry of requested) {
-      if (!entry.originalEventId) result.push({ label: "追加", text: eventText(entry) });
+      if (!entry.originalEventId) result.push({ label: "追加", text: text(entry) });
     }
     return result;
-  }, [detail]);
+  }, [detail, timezone]);
 
   return (
     <main className="registry-page correction-review-page">
@@ -240,7 +247,7 @@ export function AttendanceCorrectionReview({
                   >
                     <span>
                       <strong>{request.displayName}</strong>
-                      <time>{request.workDate}</time>
+                      <time dateTime={request.workDate}>{formatWorkDate(request.workDate)}</time>
                     </span>
                     <span className={`status-pill status-pill--${request.status}`}>
                       {statusLabels[request.status]}
@@ -267,7 +274,7 @@ export function AttendanceCorrectionReview({
                 </div>
                 <div>
                   <span>勤務日</span>
-                  <strong>{detail.request.workDate}</strong>
+                  <strong>{formatWorkDate(detail.request.workDate)}</strong>
                 </div>
                 <span className={`status-pill status-pill--${detail.request.status}`}>
                   {statusLabels[detail.request.status]}
@@ -281,10 +288,12 @@ export function AttendanceCorrectionReview({
                 <EventSequence
                   entries={detail.entries.filter((entry) => entry.kind === "original")}
                   title="修正前"
+                  workDate={detail.request.workDate}
                 />
                 <EventSequence
                   entries={detail.entries.filter((entry) => entry.kind === "requested")}
                   title="申請後"
+                  workDate={detail.request.workDate}
                 />
               </div>
               <div className="correction-diff">

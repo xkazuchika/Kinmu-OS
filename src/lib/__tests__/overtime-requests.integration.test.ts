@@ -11,6 +11,7 @@ import type { SessionActor } from "@/lib/authorization";
 import { createSession, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { closeDatabase, createDatabaseClient } from "@/lib/db/client";
 import {
+  approvalCases,
   attendanceMonthPeriods,
   auditLogs,
   employees,
@@ -41,6 +42,7 @@ import {
   previewOvertimeWorkRequest,
   rejectOvertimeWorkRequest,
 } from "@/lib/overtime-requests";
+import { expectSnapshotsFullyDescribed } from "@/lib/__tests__/approval-snapshot-coverage";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeDatabase = databaseUrl ? describe : describe.skip;
@@ -240,6 +242,10 @@ describeDatabase("overtime request workflow", () => {
       workDate: "2026-08-03",
     });
     expect(created.request).toMatchObject({ plannedMinutes: 120, status: "pending", version: 0 });
+    await expectSnapshotsFullyDescribed(
+      client.db,
+      eq(approvalCases.overtimeWorkRequestId, created.request.id),
+    );
     await expect(
       createOvertimeWorkRequest(client.db, fixture.employeeActor, {
         endTime: "21:00",

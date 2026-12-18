@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { actionKinds, actionLabels, type ActionPage } from "@/lib/action-item-types";
 import { Button, Field, FilterBar, PageHeader, SelectField, StatePanel } from "@/components/ui";
+import { formatDateTime, formatWorkDate } from "@/lib/date-format";
 
 export function ActionItemsPanel({ summary = false }: { summary?: boolean }) {
   const [data, setData] = useState<ActionPage>();
@@ -183,16 +184,11 @@ export function ActionItemsPanel({ summary = false }: { summary?: boolean }) {
                         <span className="action-kind">{actionLabels[item.kind]}</span>
                         <h2>{item.employeeName}</h2>
                         <p>
-                          {item.date}
+                          {formatWorkDate(item.date)}
                           {item.departmentName ? `・${item.departmentName}` : ""}
                         </p>
                         {item.dueAt ? (
-                          <p>
-                            承認期限{" "}
-                            {new Date(item.dueAt).toLocaleString("ja-JP", {
-                              timeZone: data.timezone,
-                            })}
-                          </p>
+                          <p>承認期限 {formatDateTime(item.dueAt, data.timezone)}</p>
                         ) : null}
                       </div>
                       <div>

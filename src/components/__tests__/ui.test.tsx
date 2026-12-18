@@ -16,6 +16,8 @@ import {
   Table,
   TaskContext,
   TextareaField,
+  ViewTabPanel,
+  ViewTabs,
 } from "@/components/ui";
 
 describe("business UI primitives", () => {
@@ -84,6 +86,7 @@ describe("business UI primitives", () => {
     const html = renderToStaticMarkup(
       <>
         <TaskContext
+          screenId="test.screen"
           blockers={["勤務ルールが未設定です"]}
           completion="対象月を締められる状態にします。"
           prerequisites={["対象月を選択してください"]}
@@ -100,6 +103,9 @@ describe("business UI primitives", () => {
     );
 
     expect(html).toContain("完了の目安");
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain("案内を折りたたむ");
+    expect(html).toContain('aria-label="現在の阻害要因"');
     expect(html).toContain('role="status"');
     expect(html).toContain('aria-busy="true"');
     expect(html).toContain("登録しています");
@@ -158,5 +164,36 @@ describe("business UI primitives", () => {
     expect(html).toContain("1 / 3ページ");
     expect(html).toMatch(/disabled=""[^>]*>前のページ/);
     expect(html).toContain(">次のページ</button>");
+  });
+
+  it("renders view tabs with one focusable selected tab and labelled panels", () => {
+    const views = [
+      { id: "apply", label: "申請する" },
+      { id: "history", label: "履歴" },
+    ] as const;
+    const html = renderToStaticMarkup(
+      <>
+        <ViewTabs
+          current="history"
+          idPrefix="leave"
+          label="休暇の表示"
+          onChange={() => undefined}
+          views={views}
+        />
+        <ViewTabPanel current="history" idPrefix="leave" view="apply">
+          申請フォーム
+        </ViewTabPanel>
+        <ViewTabPanel current="history" idPrefix="leave" view="history">
+          履歴一覧
+        </ViewTabPanel>
+      </>,
+    );
+
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('aria-label="休暇の表示"');
+    expect(html).toMatch(/aria-selected="true"[^>]*id="leave-tab-history"[^>]*tabindex="0"/);
+    expect(html).toMatch(/aria-selected="false"[^>]*id="leave-tab-apply"[^>]*tabindex="-1"/);
+    expect(html).toMatch(/aria-labelledby="leave-tab-apply"[^>]*hidden=""/);
+    expect(html).toMatch(/aria-labelledby="leave-tab-history"[^>]*id="leave-panel-history"/);
   });
 });

@@ -18,6 +18,9 @@ export default defineConfig({
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3100",
     screenshot: "only-on-failure",
+    // Match CI and exercise screens whose browser timezone differs from the
+    // organization timezone (Asia/Tokyo in the fixtures).
+    timezoneId: "UTC",
     trace: "retain-on-failure",
   },
   projects: [

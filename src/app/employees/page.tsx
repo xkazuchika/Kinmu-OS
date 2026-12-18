@@ -127,6 +127,7 @@ export default function EmployeesPage() {
         在籍する人の基本情報・雇用情報・主所属を登録し、台帳として管理します。
       </PageHeader>
       <TaskContext
+        screenId="employees"
         completion="従業員を登録し、必要に応じてログイン利用者と勤務ルールを設定します。"
         prerequisites={["主所属として使う部署を先に登録してください。"]}
       />

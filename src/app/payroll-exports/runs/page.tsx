@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PayrollExportNav, PayrollStatus } from "@/components/payroll-export-nav";
 import { Button, ConfirmDialog, EmptyState, Field, PageHeader, Toast } from "@/components/ui";
 import type { PayrollRun } from "@/lib/payroll-ui-types";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { formatDateTime } from "@/lib/date-format";
 
 function saveDownload(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
@@ -16,6 +18,7 @@ function saveDownload(blob: Blob, fileName: string) {
 }
 
 export default function PayrollRunsPage() {
+  const timezone = useOrganizationTimezone();
   const regenerateButtonRef = useRef<HTMLButtonElement>(null);
   const [month, setMonth] = useState("");
   const [runs, setRuns] = useState<PayrollRun[]>([]);
@@ -167,7 +170,7 @@ export default function PayrollRunsPage() {
                 </div>
                 <div>
                   <dt>生成日時</dt>
-                  <dd>{new Date(run.generatedAt).toLocaleString("ja-JP")}</dd>
+                  <dd>{formatDateTime(run.generatedAt, timezone)}</dd>
                 </div>
                 <div>
                   <dt>生成者</dt>

@@ -17,6 +17,8 @@ import {
 } from "@/components/ui";
 import type { PayrollExportColumn, PayrollExportProfileConfig } from "@/lib/payroll-export-types";
 import type { PayrollField, PayrollProfile, PayrollProfileVersion } from "@/lib/payroll-ui-types";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { formatDateTime } from "@/lib/date-format";
 
 const defaultColumn = (index: number): PayrollExportColumn => ({
   formulaPolicy: "reject",
@@ -39,6 +41,7 @@ const transformLabels: Record<string, string> = {
 };
 
 export default function PayrollProfileEditorPage() {
+  const timezone = useOrganizationTimezone();
   const { profileId } = useParams<{ profileId: string }>();
   const publishButtonRef = useRef<HTMLButtonElement>(null);
   const [profile, setProfile] = useState<PayrollProfile>();
@@ -634,7 +637,7 @@ export default function PayrollProfileEditorPage() {
                   {item.encoding === "cp932" ? "CP932" : "UTF-8 BOM"}
                 </span>
                 <time dateTime={item.publishedAt}>
-                  {new Date(item.publishedAt).toLocaleString("ja-JP")}
+                  {formatDateTime(item.publishedAt, timezone)}
                 </time>
                 <code>{item.configHash.slice(0, 12)}…</code>
               </div>

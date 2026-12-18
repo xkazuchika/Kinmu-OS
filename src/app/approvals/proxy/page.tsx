@@ -108,6 +108,7 @@ export default function ProxyRequestPage() {
         本人から連絡を受けた場合などに、管理者が実際の作成者として申請を記録します。
       </PageHeader>
       <TaskContext
+        screenId="approvals.proxy"
         completion="対象従業員と代理理由が明記され、通常の承認経路へ申請が届きます。"
         prerequisites={[
           "この操作は本人としてログインし直すものではありません。",

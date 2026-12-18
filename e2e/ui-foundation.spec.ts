@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
+import { formatDayOfMonth, formatWorkDate, formatYearMonth } from "../src/lib/date-format";
+
 const owner = {
   email: process.env.E2E_OWNER_EMAIL ?? "owner.ui-test@example.com",
   password: process.env.E2E_OWNER_PASSWORD ?? "OwnerUiTest-2026!",
@@ -261,7 +263,9 @@ test("guided navigation preserves context and protects unfinished forms", async 
   await login(page, owner.email, owner.password);
 
   await expect(page.getByRole("navigation", { name: "メインメニュー" })).toBeVisible();
-  await expect(page.locator(".workflow-progress")).toBeVisible();
+  await expect(page.locator(".workflow-progress").first()).toBeVisible();
+  // Only one "次にやること" even while setup and the month are both unfinished.
+  await expect(page.locator(".workflow-progress__next")).toHaveCount(1);
   await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v07-admin-home-desktop.png" });
   await page.goto("/attendance?month=2026-07");
   await expect(page.getByText("対象月の勤務実績を確認し").first()).toBeVisible();
@@ -426,7 +430,7 @@ test("employee home and records work at 320 CSS pixels", async ({ page }) => {
   const workDate = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const attendanceDay = page
     .locator(".attendance-day-list article")
-    .filter({ has: page.getByText(workDate, { exact: true }) });
+    .filter({ has: page.getByText(formatWorkDate(workDate), { exact: true }) });
   await attendanceDay.getByRole("button", { name: "修正を申請" }).click();
   const secondPunch = await page.getByLabel("2件目の時刻").inputValue();
   const [secondHour, secondMinute] = secondPunch.slice(11, 16).split(":").map(Number);
@@ -630,9 +634,14 @@ test("HR closes, reopens, and recloses a finished attendance month", async ({ pa
 
   await page.goto("/attendance");
   await page.getByLabel("対象月").fill(targetMonth);
-  await page.getByRole("button", { exact: true, name: "表示" }).click();
-  await expect(page.getByText(`${targetMonth} 月次勤怠`)).toBeVisible();
+  await expect(page.getByText(`${formatYearMonth(targetMonth)} 月次勤怠`)).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "編集中" })).toBeVisible();
+  // The month and its state appear only in the page header and next to the close operation.
+  await expect(page.locator(".ui-page-header__context")).toHaveText(formatYearMonth(targetMonth));
+  await expect(page.locator(".ui-page-header__status")).toHaveText("編集中");
+  await expect(page.getByText("編集中", { exact: true })).toHaveCount(2);
+  await expect(page.getByText(formatYearMonth(targetMonth), { exact: true })).toHaveCount(1);
+  await expect(page.getByRole("button", { exact: true, name: "表示" })).toHaveCount(0);
   await expect(
     page
       .locator(".attendance-closing__summary div")
@@ -644,15 +653,25 @@ test("HR closes, reopens, and recloses a finished attendance month", async ({ pa
   await approvePendingCorrection();
   await page.goto("/attendance");
   await page.getByLabel("対象月").fill(targetMonth);
-  await page.getByRole("button", { exact: true, name: "表示" }).click();
   await page.getByRole("button", { name: "この月を締める" }).click();
-  const closeDialog = page.getByRole("alertdialog", { name: `${targetMonth}を締めますか？` });
+  const closeDialog = page.getByRole("alertdialog", {
+    name: `${formatYearMonth(targetMonth)}を締めますか？`,
+  });
   await expect(closeDialog.getByText("締め後は勤怠を修正できません。")).toBeVisible();
   await closeDialog.getByRole("button", { name: "締めて確定" }).click();
   await expect(page.getByText("月次勤怠を締めました。")).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "締め済み" })).toBeVisible();
+  await expect(page.locator(".ui-page-header__status")).toHaveText("締め済み");
+  await expect(page.getByText("締め済み", { exact: true })).toHaveCount(2);
+  await expect(page.getByText(/リビジョン \d+/)).toBeVisible();
   await expect(page.getByLabel("対象月")).toHaveValue(targetMonth);
   await page.screenshot({ fullPage: true, path: "/tmp/kinmu-monthly-closing-desktop.png" });
+  await page.setViewportSize({ height: 720, width: 320 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v010-attendance-mobile.png" });
+  await page.setViewportSize({ height: 900, width: 1440 });
 
   await login(page, employee.email, employee.password);
   await page.setViewportSize({ height: 720, width: 320 });
@@ -668,7 +687,6 @@ test("HR closes, reopens, and recloses a finished attendance month", async ({ pa
   await page.setViewportSize({ height: 900, width: 1440 });
   await page.goto("/attendance");
   await page.getByLabel("対象月").fill(targetMonth);
-  await page.getByRole("button", { exact: true, name: "表示" }).click();
   await page.getByRole("button", { name: "締めを再開" }).click();
   const reopenDialog = page.getByRole("alertdialog", { name: "月次勤怠を再開しますか？" });
   await reopenDialog.getByLabel("再開理由（5文字以上）").fill("確定前の勤務内容を再確認するため");
@@ -682,7 +700,6 @@ test("HR closes, reopens, and recloses a finished attendance month", async ({ pa
   await approvePendingCorrection();
   await page.goto("/attendance");
   await page.getByLabel("対象月").fill(targetMonth);
-  await page.getByRole("button", { exact: true, name: "表示" }).click();
   await page.getByRole("button", { name: "この月を締める" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "締めて確定" }).click();
   await expect(page.getByText("月次勤怠を締めました。")).toBeVisible();
@@ -1000,19 +1017,67 @@ test("HR configures leave and an employee completes the mobile request workflow"
   await page.goto("/leave");
   await expect(page.getByRole("heading", { level: 1, name: "休暇" })).toBeVisible();
   await expect(page.getByText("E2E年次有給休暇").first()).toBeVisible();
-  await page.getByLabel("休暇種別").selectOption(leaveType!.id);
-  await page.getByLabel("申請単位").selectOption("full_day");
-  await page.getByLabel("開始日").fill(workDate);
-  await page.getByLabel("終了日").fill(workDate);
-  await page.getByLabel("申請理由").fill("E2E休暇申請");
-  await page.getByRole("button", { name: "対象日と残高を確認" }).click();
-  const requestDialog = page.getByRole("alertdialog", { name: "休暇申請を送信しますか？" });
-  await expect(requestDialog.getByText(workDate)).toBeVisible();
-  await requestDialog.getByRole("button", { name: "この内容で申請" }).click();
-  await expect(page.getByText(/休暇を申請しました/)).toBeVisible();
+  const applyTab = page.getByRole("tab", { name: "申請する" });
+  const historyTab = page.getByRole("tab", { name: "履歴" });
+  await expect(applyTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { level: 2, name: "申請履歴" })).toBeHidden();
+  const submitLeave = async () => {
+    await page.getByLabel("休暇種別").selectOption(leaveType!.id);
+    await page.getByLabel("申請単位").selectOption("full_day");
+    await page.getByLabel("開始日").fill(workDate);
+    await page.getByLabel("終了日").fill(workDate);
+    await page.getByLabel("申請理由").fill("E2E休暇申請");
+    await page.getByRole("button", { name: "対象日と残高を確認" }).click();
+    const requestDialog = page.getByRole("alertdialog", { name: "休暇申請を送信しますか？" });
+    await expect(requestDialog.getByText(formatWorkDate(workDate))).toBeVisible();
+    await requestDialog.getByRole("button", { name: "この内容で申請" }).click();
+  };
+  await submitLeave();
+  // The result, the updated balance and the way to the history come before the form.
+  const leaveResult = page.getByRole("status").filter({ hasText: "休暇申請を提出しました" });
+  await expect(leaveResult).toBeVisible();
+  await expect(leaveResult).toContainText("利用可能残高");
+  await expect(leaveResult).toContainText("審査待ち 1日");
+  const resultBox = await leaveResult.boundingBox();
+  const formBox = await page.getByLabel("休暇種別").boundingBox();
+  expect(resultBox!.y).toBeLessThan(formBox!.y);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
+
+  // Cancelling from the history keeps the history view, also after a reload.
+  await leaveResult.getByRole("button", { name: "申請履歴で確認" }).click();
+  await expect(historyTab).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/\/leave\?view=history$/);
+  const pendingLeave = page
+    .getByRole("table", { name: "休暇申請履歴" })
+    .getByRole("row")
+    .filter({ hasText: "審査待ち" })
+    .first();
+  await pendingLeave.getByRole("button", { name: "取り消す" }).click();
+  await page
+    .getByRole("alertdialog", { name: "審査待ち申請を取り消しますか？" })
+    .getByRole("button", { name: "申請を取り消す" })
+    .click();
+  await expect(page.getByText("審査待ちの休暇申請を取り消しました。")).toBeVisible();
+  await expect(historyTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { level: 2, name: "残高の履歴" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v010-leave-history-mobile.png" });
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "履歴" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { level: 2, name: "申請履歴" })).toBeVisible();
+
+  // Keyboard: arrow keys move between the two views.
+  await page.getByRole("tab", { name: "履歴" }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(applyTab).toBeFocused();
+  await expect(applyTab).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/\/leave$/);
+  await submitLeave();
+  await expect(leaveResult).toBeVisible();
   await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v04-leave-mobile.png" });
 
   await login(page, hrAdmin.email, hrAdmin.password);
@@ -1025,7 +1090,7 @@ test("HR configures leave and an employee completes the mobile request workflow"
     .first();
   await requestButton.click();
   await expect(page.getByText("E2E休暇申請")).toBeVisible();
-  await expect(page.getByRole("cell", { name: workDate })).toBeVisible();
+  await expect(page.getByRole("cell", { name: formatWorkDate(workDate) })).toBeVisible();
   await page.getByRole("button", { name: "承認内容を確認" }).click();
   await page
     .getByRole("alertdialog", { name: "休暇申請を承認しますか？" })
@@ -1188,6 +1253,24 @@ test("employee overtime request, HR review, notification, and difference work at
   const pendingOvertimeSummary = page
     .locator(".dashboard-summary > div")
     .filter({ hasText: "審査待ち残業" });
+  await expect(pendingOvertimeSummary).toHaveAttribute("data-state", "attention");
+  await expect(page.getByRole("heading", { level: 2, name: "審査待ち" })).toBeVisible();
+  const summaryStates = await page.locator(".dashboard-summary > div").evaluateAll((items) =>
+    items.map((item) => ({
+      state: item.getAttribute("data-state"),
+      value: item.querySelector("dd")?.textContent ?? "",
+    })),
+  );
+  for (const item of summaryStates.filter((entry) => entry.state !== "info")) {
+    expect(item.state).toBe(item.value.startsWith("0") ? "quiet" : "attention");
+  }
+  await page.setViewportSize({ height: 720, width: 320 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v010-home-mobile.png" });
+  await page.setViewportSize({ height: 900, width: 1440 });
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v010-home-desktop.png" });
   const pendingOvertimeLink = pendingOvertimeSummary.getByRole("link");
   await expect(pendingOvertimeLink).toHaveAttribute(
     "href",
@@ -1197,12 +1280,20 @@ test("employee overtime request, HR review, notification, and difference work at
   await expect(page).toHaveURL(/\/approvals\?status=pending&requestType=overtime/);
   const reviewItem = page
     .getByRole("row")
-    .filter({ hasText: workDate })
+    .filter({ hasText: formatWorkDate(workDate) })
     .filter({ hasText: "残業" })
     .getByRole("link", { name: "内容を確認して審査" });
   await expect(reviewItem).toHaveCount(1);
   await reviewItem.click();
   await expect(page.getByRole("heading", { level: 1, name: "残業の確認" })).toBeVisible();
+  const approvalContent = page.getByLabel("第1版の申請内容");
+  await expect(approvalContent).toContainText("予定時刻");
+  await expect(approvalContent).toContainText("18:00〜19:00");
+  await expect(approvalContent).toContainText("1時間");
+  await expect(approvalContent).toContainText(formatWorkDate(workDate));
+  const approvalText = (await page.locator("main").textContent()) ?? "";
+  expect(approvalText).not.toMatch(/policyId|workRuleSnapshot|requestType|T\d{2}:\d{2}:\d{2}/);
+  expect(approvalText).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
   const reviewButton = page.getByRole("button", { name: "承認する" });
   await reviewButton.focus();
   await page.keyboard.press("Enter");
@@ -1213,6 +1304,12 @@ test("employee overtime request, HR review, notification, and difference work at
   await page.keyboard.press("Enter");
   await expect(page.getByText("申請を承認しました。")).toBeVisible();
   await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v05-overtime-review-desktop.png" });
+  await page.setViewportSize({ height: 720, width: 320 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v010-approval-mobile.png" });
+  await page.setViewportSize({ height: 900, width: 1440 });
 
   await login(page, employee.email, employee.password);
   const correctionResponse = await page.request.post("/api/attendance/corrections", {
@@ -1238,10 +1335,14 @@ test("employee overtime request, HR review, notification, and difference work at
   );
   expect(correctionReview.ok()).toBe(true);
   await page.goto(`/attendance?month=${workDate.slice(0, 7)}&overtimeStatus=within_request`);
+  // An applied advanced condition is rendered expanded, never hidden.
+  await expect(page.locator(".attendance-filters__advanced")).toHaveAttribute("open", "");
+  await expect(page.getByLabel("実績差異")).toBeVisible();
+  await expect(page.getByLabel("実績差異")).toHaveValue("within_request");
   const reconciledRow = page
     .getByRole("row")
     .filter({ hasText: "従業員 花子" })
-    .filter({ hasText: workDate });
+    .filter({ hasText: formatDayOfMonth(workDate) });
   await expect(reconciledRow).toContainText("申請内");
 
   const auditResponse = await page.request.get(
@@ -1367,7 +1468,7 @@ test("proxy attendance correction is returned, revised, approved, and closed thr
   await page.goto("/approvals?status=pending&requestType=attendance_correction");
   const pendingRow = page
     .getByRole("row")
-    .filter({ hasText: workDate })
+    .filter({ hasText: formatWorkDate(workDate) })
     .filter({ hasText: "勤怠修正" });
   await expect(pendingRow).toHaveCount(1);
   await pendingRow.getByRole("link", { name: "内容を確認して審査" }).click();
@@ -1385,7 +1486,9 @@ test("proxy attendance correction is returned, revised, approved, and closed thr
   await login(page, employee.email, employee.password);
   const actionReturn = `/action-items?kind=returned_request&month=${workDate.slice(0, 7)}`;
   await page.goto(actionReturn);
-  const returnedRow = page.locator(".action-item-list > li").filter({ hasText: workDate });
+  const returnedRow = page
+    .locator(".action-item-list > li")
+    .filter({ hasText: formatWorkDate(workDate) });
   await expect(returnedRow).toHaveCount(1);
   await returnedRow.getByRole("link", { name: "修正・再申請する" }).click();
   await expect(page.getByText("退勤時刻の根拠を確認して再申請してください。")).toBeVisible();
@@ -1404,7 +1507,7 @@ test("proxy attendance correction is returned, revised, approved, and closed thr
   await page.goto("/approvals?status=pending&requestType=attendance_correction");
   const resubmittedRow = page
     .getByRole("row")
-    .filter({ hasText: workDate })
+    .filter({ hasText: formatWorkDate(workDate) })
     .filter({ hasText: "勤怠修正" });
   await expect(resubmittedRow).toHaveCount(1);
   await resubmittedRow.getByRole("link", { name: "内容を確認して審査" }).click();
@@ -1469,7 +1572,7 @@ test("action center preserves filters, preselects correction context and resolve
   await page.goto(returnTo);
   await expect(page).toHaveTitle(/Kinmu-OS/);
   await expect(page.getByRole("heading", { name: "要対応", exact: true, level: 1 })).toBeVisible();
-  const row = page.locator(".action-item-list > li").filter({ hasText: workDate });
+  const row = page.locator(".action-item-list > li").filter({ hasText: formatWorkDate(workDate) });
   await expect(row).toHaveCount(1);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: "/tmp/kinmu-action-desktop.png", fullPage: true });
@@ -1480,7 +1583,9 @@ test("action center preserves filters, preselects correction context and resolve
   await expect.poll(() => new URL(page.url()).pathname + new URL(page.url()).search).toBe(returnTo);
   await row.getByRole("link", { name: "勤務実績を確認" }).click();
   await expect(page.locator("#attendance-filter-employee")).toHaveValue(target.id);
-  await expect(page.getByRole("row").filter({ hasText: workDate })).toHaveCount(1);
+  await expect(page.getByRole("row").filter({ hasText: formatDayOfMonth(workDate) })).toHaveCount(
+    1,
+  );
   await page.getByRole("link", { name: "要対応一覧へ戻る" }).click();
   await login(page, employee.email, employee.password);
   await page.goto(returnTo);
@@ -1596,7 +1701,7 @@ test("returned action disappears after cancellation", async ({ page }) => {
   expect(returned.ok(), await returned.text()).toBe(true);
   await login(page, employee.email, employee.password);
   await page.goto("/action-items?month=2026-08&kind=returned_request");
-  const row = page.locator(".action-item-list > li").filter({ hasText: workDate });
+  const row = page.locator(".action-item-list > li").filter({ hasText: formatWorkDate(workDate) });
   await row.getByRole("link", { name: "修正・再申請する" }).click();
   await page.getByRole("button", { name: "申請を取り消す" }).click();
   await expect(page.getByText("申請を取り消しました。")).toBeVisible();
@@ -1657,4 +1762,131 @@ test("action context preselects leave and absence destinations", async ({ page }
   await expect(page.getByLabel("終了日")).toHaveValue(workDate);
   await page.getByRole("link", { name: "要対応一覧へ戻る" }).click();
   await expect.poll(() => new URL(page.url()).pathname + new URL(page.url()).search).toBe(returnTo);
+});
+
+test("screen guidance collapses per screen and keeps closing blockers visible", async ({
+  page,
+}) => {
+  const problems = collectConsoleProblems(page);
+  const workDate = "2026-10-06";
+  await login(page, employee.email, employee.password);
+  const openPunch = await page.request.post("/api/attendance/corrections", {
+    data: {
+      entries: [{ occurredAt: `${workDate}T00:00:00Z`, type: "clock_in" }],
+      reason: "案内の折りたたみ検証",
+      workDate,
+    },
+  });
+  expect(openPunch.ok(), await openPunch.text()).toBe(true);
+  const openPunchId = (await openPunch.json()).correction.request.id;
+  await login(page, hrAdmin.email, hrAdmin.password);
+  const approved = await page.request.patch(`/api/attendance/correction-reviews/${openPunchId}`, {
+    data: { decision: "approve" },
+  });
+  expect(approved.ok(), await approved.text()).toBe(true);
+
+  await page.setViewportSize({ height: 900, width: 1440 });
+  await page.goto("/attendance?month=2026-10");
+  const guidance = page.getByRole("region", { name: "この画面で完了すること" });
+  const collapse = guidance.getByRole("button", { name: "案内を折りたたむ" });
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await expect(guidance.getByRole("heading", { level: 3, name: "開始前に確認" })).toHaveCount(0);
+  await collapse.focus();
+  await page.keyboard.press("Enter");
+  const expand = guidance.getByRole("button", { name: "案内を表示" });
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  await expect(expand).toBeFocused();
+  await expect(guidance).toContainText("完了の目安");
+
+  await page.reload();
+  await expect(
+    page.getByRole("region", { name: "この画面で完了すること" }).getByRole("button", {
+      name: "案内を表示",
+    }),
+  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "現在の阻害要因" })).toContainText("未退勤が");
+
+  await page.goto("/settings/users");
+  await expect(
+    page.getByRole("region", { name: "この画面で完了すること" }).getByRole("button", {
+      name: "案内を折りたたむ",
+    }),
+  ).toBeVisible();
+
+  // Choosing a status alone updates the list, its count and the URL.
+  await page.goto("/attendance?month=2026-10");
+  await expect(page.locator(".attendance-filters__advanced")).not.toHaveAttribute("open", "");
+  const listCount = page.locator(".ui-list-header strong");
+  await expect(listCount).not.toHaveText("0件中 0件を表示");
+  await page.getByLabel("状態").selectOption("absence");
+  await expect(page).toHaveURL(/\/attendance\?month=2026-10&status=absence$/);
+  await expect(page.getByText("条件に一致する勤怠はありません")).toBeVisible();
+  await page.getByLabel("状態").selectOption("open");
+  await expect(page).toHaveURL(/\/attendance\?month=2026-10&status=open$/);
+  await expect(listCount).not.toHaveText("0件中 0件を表示");
+  const statusCells = page
+    .getByRole("table", { name: "勤怠一覧" })
+    .locator('td[data-label="状態"]');
+  await expect(statusCells.first()).toHaveText("未退勤");
+  expect(new Set(await statusCells.allTextContents())).toEqual(new Set(["未退勤"]));
+  await expect(page.getByText("状態: 未退勤のみ")).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("role changes need confirmation and the user list can be filtered", async ({ page }) => {
+  const problems = collectConsoleProblems(page);
+  await login(page, hrAdmin.email, hrAdmin.password);
+  const stamp = Date.now().toString(36);
+  const displayName = `役割確認 ${stamp}`;
+  const created = await page.request.post("/api/users", {
+    data: { displayName, email: `role-check-${stamp}@example.com`, role: "employee" },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const userPatches: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PATCH" && request.url().includes("/api/users/")) {
+      userPatches.push(request.url());
+    }
+  });
+
+  await page.setViewportSize({ height: 900, width: 1440 });
+  await page.goto("/settings/users");
+  const roleSelect = page.getByLabel(`${displayName}の役割`);
+  await expect(roleSelect).toHaveValue("employee");
+
+  // Cancelling leaves the role untouched, sends nothing and returns focus to the select.
+  await roleSelect.selectOption("approver");
+  const roleDialog = page.getByRole("alertdialog", { name: "役割を変更しますか？" });
+  await expect(roleDialog).toContainText(displayName);
+  await expect(roleDialog).toContainText("従業員 → 承認者");
+  await expect(roleDialog).toContainText("割り当てられた申請の審査");
+  await roleDialog.getByRole("button", { name: "キャンセル" }).click();
+  await expect(roleDialog).toBeHidden();
+  await expect(roleSelect).toHaveValue("employee");
+  await expect(roleSelect).toBeFocused();
+  expect(userPatches).toEqual([]);
+
+  // Confirming saves the new role.
+  await roleSelect.selectOption("approver");
+  await roleDialog.getByRole("button", { name: "役割を変更" }).click();
+  await expect(page.getByText(`${displayName}の役割を承認者に変更しました。`)).toBeVisible();
+  await expect(roleSelect).toHaveValue("approver");
+  expect(userPatches).toHaveLength(1);
+
+  // Filtering by name, then by a condition with no match, then clearing.
+  const listCount = page.locator(".ui-list-header strong");
+  await page.getByLabel("氏名・メールアドレス").fill(stamp);
+  await expect(listCount).toHaveText(/件中 1件を表示$/);
+  await expect(page.getByText(`氏名・メール: ${stamp}`)).toBeVisible();
+  await page.locator("#user-filter-status").selectOption("disabled");
+  await expect(page.getByText("条件に一致する利用者はいません")).toBeVisible();
+  await page.getByRole("button", { name: "条件を解除して全員を表示" }).click();
+  await expect(page.getByLabel("氏名・メールアドレス")).toHaveValue("");
+  await expect(roleSelect).toBeVisible();
+  await page.setViewportSize({ height: 720, width: 320 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v010-users-mobile.png" });
+  expect(problems).toEqual([]);
 });

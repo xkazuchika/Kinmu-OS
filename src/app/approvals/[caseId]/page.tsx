@@ -14,6 +14,9 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import { ApprovalSnapshot } from "@/components/approval-snapshot";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { formatDateTime, formatWorkDate } from "@/lib/date-format";
 
 type ApprovalDetail = {
   assignedApproverName: string | null;
@@ -73,14 +76,8 @@ const routeLabels: Record<string, string> = {
   manual_reassignment: "管理者による再割当",
 };
 
-function valueText(value: unknown) {
-  if (value === null || value === undefined || value === "") return "—";
-  if (typeof value === "boolean") return value ? "はい" : "いいえ";
-  if (typeof value === "object") return JSON.stringify(value, null, 2);
-  return String(value);
-}
-
 export default function ApprovalCasePage() {
+  const timezone = useOrganizationTimezone();
   const { caseId } = useParams<{ caseId: string }>();
   const [detail, setDetail] = useState<ApprovalDetail>();
   const [error, setError] = useState<string>();
@@ -198,6 +195,9 @@ export default function ApprovalCasePage() {
   const currentSnapshot = detail.revisions.find(
     (revision) => revision.revision === detail.case.currentRevision,
   )?.snapshot;
+  const previousSnapshot = detail.revisions.find(
+    (revision) => revision.revision === detail.case.currentRevision - 1,
+  )?.snapshot;
   const needsComment = confirmAction === "reject" || confirmAction === "return";
 
   return (
@@ -214,6 +214,7 @@ export default function ApprovalCasePage() {
         対象者、申請内容、経路根拠、現在版を上から確認して審査します。
       </PageHeader>
       <TaskContext
+        screenId="approvals.detail"
         completion="内容に問題がなければ承認し、修正可能なら差し戻し、成立しない場合は却下します。"
         prerequisites={["対象日と本人、申請理由、勤務・残高などの前提を確認してください。"]}
       />
@@ -234,7 +235,7 @@ export default function ApprovalCasePage() {
           </div>
           <div>
             <dt>対象日</dt>
-            <dd>{detail.case.targetDate}</dd>
+            <dd>{formatWorkDate(detail.case.targetDate)}</dd>
           </div>
           <div>
             <dt>申請時部署</dt>
@@ -265,19 +266,20 @@ export default function ApprovalCasePage() {
         <div className="section-heading">
           <div>
             <h2 id="approval-content-heading">申請内容</h2>
-            <p>審査対象として固定された第{detail.case.currentRevision}版の内容です。</p>
+            <p>
+              審査対象として固定された第{detail.case.currentRevision}版の内容です。
+              {previousSnapshot
+                ? `第${detail.case.currentRevision - 1}版から変わった項目に「変更あり」と表示します。`
+                : ""}
+            </p>
           </div>
         </div>
-        <dl className="approval-snapshot">
-          {Object.entries(currentSnapshot ?? {}).map(([key, value]) => (
-            <div key={key}>
-              <dt>{key}</dt>
-              <dd>
-                <pre>{valueText(value)}</pre>
-              </dd>
-            </div>
-          ))}
-        </dl>
+        <ApprovalSnapshot
+          label={`第${detail.case.currentRevision}版の申請内容`}
+          previousSnapshot={previousSnapshot}
+          requestType={detail.case.requestType}
+          snapshot={currentSnapshot}
+        />
       </section>
 
       <section aria-labelledby="approval-route-heading" className="feature-section">
@@ -302,9 +304,7 @@ export default function ApprovalCasePage() {
           </div>
           <div>
             <dt>対応期限</dt>
-            <dd>
-              {detail.case.dueAt ? new Date(detail.case.dueAt).toLocaleString("ja-JP") : "期限なし"}
-            </dd>
+            <dd>{detail.case.dueAt ? formatDateTime(detail.case.dueAt, timezone) : "期限なし"}</dd>
           </div>
         </dl>
       </section>
@@ -402,7 +402,7 @@ export default function ApprovalCasePage() {
           {detail.revisions.map((revision) => (
             <li key={revision.revision}>
               <strong>第{revision.revision}版</strong>
-              <span>{new Date(revision.createdAt).toLocaleString("ja-JP")}</span>
+              <span>{formatDateTime(revision.createdAt, timezone)}</span>
               <p>{revision.revisionReason ?? "申請内容を更新"}</p>
             </li>
           ))}

@@ -13,6 +13,8 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { formatDateTime, formatDateTimeRange, formatWorkDate } from "@/lib/date-format";
 
 type Department = { active: boolean; id: string; name: string };
 type User = {
@@ -45,6 +47,7 @@ const requestTypeLabels = {
 } as const;
 
 export default function ApprovalDelegationsPage() {
+  const timezone = useOrganizationTimezone();
   const [departments, setDepartments] = useState<Department[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [delegations, setDelegations] = useState<Delegation[]>([]);
@@ -137,6 +140,7 @@ export default function ApprovalDelegationsPage() {
         休暇や出張などの不在期間だけ、新しく届く申請を代理担当者へ割り当てます。
       </PageHeader>
       <TaskContext
+        screenId="settings.approval-delegations"
         completion="期間中の新規申請と、選択した既存申請だけが代理担当者へ届く状態にします。"
         prerequisites={[
           "引継ぎ終了後も、すでに代理担当へ移した申請は自動では元に戻りません。",
@@ -237,8 +241,8 @@ export default function ApprovalDelegationsPage() {
                     }
                     type="checkbox"
                   />
-                  対象日 {item.targetDate}（提出 {new Date(item.createdAt).toLocaleString("ja-JP")}
-                  ）
+                  対象日 {formatWorkDate(item.targetDate)}（提出{" "}
+                  {formatDateTime(item.createdAt, timezone)}）
                 </label>
               ))}
             </div>
@@ -281,8 +285,7 @@ export default function ApprovalDelegationsPage() {
                   <td data-label="元担当">{userName(item.originalApproverUserId)}</td>
                   <td data-label="代理担当">{userName(item.delegateApproverUserId)}</td>
                   <td data-label="期間">
-                    {new Date(item.startsAt).toLocaleString("ja-JP")} 〜{" "}
-                    {new Date(item.endsAt).toLocaleString("ja-JP")}
+                    {formatDateTimeRange(item.startsAt, item.endsAt, timezone)}
                   </td>
                   <td data-label="理由">{item.reason}</td>
                 </tr>

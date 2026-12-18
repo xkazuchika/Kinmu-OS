@@ -43,6 +43,7 @@ import {
   workRules,
 } from "@/lib/db/schema";
 import { managementDashboard } from "@/lib/reporting";
+import { expectSnapshotsFullyDescribed } from "@/lib/__tests__/approval-snapshot-coverage";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const describeDatabase = databaseUrl ? describe : describe.skip;
@@ -257,6 +258,10 @@ describeDatabase("attendance correction workflow", () => {
       reason: "出勤は9時30分でした",
       workDate: data.day.workDate,
     });
+    await expectSnapshotsFullyDescribed(
+      client.db,
+      eq(approvalCases.attendanceCorrectionRequestId, created.request.id),
+    );
     const approved = await reviewAttendanceCorrection(
       client.db,
       data.managerActor,

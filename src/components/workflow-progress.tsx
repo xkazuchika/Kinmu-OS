@@ -11,13 +11,49 @@ const statusLabel: Readonly<Record<WorkflowStepStatus, string>> = {
 };
 
 export function WorkflowProgressPanel({
+  deferredReason,
   progress,
   title,
 }: {
+  /** Set when another workflow comes first: the steps stay visible but no next step is offered. */
+  deferredReason?: string;
   progress: WorkflowProgress;
   title: string;
 }) {
   const allComplete = progress.completedCount === progress.totalCount;
+  if (deferredReason) {
+    return (
+      <section className="workflow-progress workflow-progress--deferred">
+        <header>
+          <div>
+            <p>初期設定の後</p>
+            <h2>{title}</h2>
+          </div>
+          <strong>
+            {progress.completedCount}/{progress.totalCount} 完了
+          </strong>
+        </header>
+        <p>{deferredReason}</p>
+        <details>
+          <summary>工程を表示</summary>
+          <ol>
+            {progress.steps.map((step) => (
+              <li
+                className={`workflow-progress__step workflow-progress__step--${step.status}`}
+                key={step.id}
+              >
+                <span aria-hidden="true" className="workflow-progress__marker" />
+                <div>
+                  <span className="workflow-progress__status">{statusLabel[step.status]}</span>
+                  <h3>{step.label}</h3>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </details>
+      </section>
+    );
+  }
   return (
     <section className="workflow-progress">
       <header>

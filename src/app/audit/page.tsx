@@ -11,6 +11,8 @@ import {
   Table,
   Toast,
 } from "@/components/ui";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { formatDateTime } from "@/lib/date-format";
 
 type Log = {
   action: string;
@@ -85,6 +87,7 @@ const actions = [
   "csv_exported",
 ];
 export default function AuditPage() {
+  const timezone = useOrganizationTimezone();
   const [error, setError] = useState<string>();
   const [logs, setLogs] = useState<Log[]>([]);
   async function search(event?: FormEvent<HTMLFormElement>) {
@@ -204,7 +207,7 @@ export default function AuditPage() {
           <tbody>
             {logs.map((log) => (
               <tr key={log.id}>
-                <td>{new Date(log.occurredAt).toLocaleString("ja-JP")}</td>
+                <td>{formatDateTime(log.occurredAt, timezone)}</td>
                 <td>{log.action}</td>
                 <td>{log.actorUserId ?? "システム"}</td>
                 <td>

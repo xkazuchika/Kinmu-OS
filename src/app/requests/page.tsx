@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { Button, PageHeader, StatePanel, Table, TaskContext, Toast } from "@/components/ui";
+import { formatWorkDate } from "@/lib/date-format";
 
 type RequestCase = {
   createdAt: string;
@@ -69,6 +70,7 @@ export default function OwnRequestsPage() {
         自分が対象の申請と、管理者が自分のために代理作成した申請をまとめて確認します。
       </PageHeader>
       <TaskContext
+        screenId="requests"
         completion="審査結果を確認し、差し戻し中なら内容を修正して再申請します。"
         prerequisites={[
           "「差し戻し・修正待ち」は、詳細に理由と次の操作があります。",
@@ -116,7 +118,7 @@ export default function OwnRequestsPage() {
                       <span className="approval-flag">管理者による代理作成</span>
                     ) : null}
                   </td>
-                  <td data-label="対象日">{item.targetDate}</td>
+                  <td data-label="対象日">{formatWorkDate(item.targetDate)}</td>
                   <td data-label="状態">
                     {statusLabels[item.status]}
                     {item.status === "returned" && item.reviewComment ? (

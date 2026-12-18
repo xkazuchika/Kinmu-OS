@@ -18,6 +18,7 @@ import type {
   PayrollProfile,
   PayrollProfileVersion,
 } from "@/lib/payroll-ui-types";
+import { formatYearMonth } from "@/lib/date-format";
 
 const currentMonth = () => new Date().toISOString().slice(0, 7);
 
@@ -394,7 +395,7 @@ export default function PayrollInspectPage() {
         <dl className="payroll-confirm-details">
           <div>
             <dt>対象月</dt>
-            <dd>{month}</dd>
+            <dd>{formatYearMonth(month)}</dd>
           </div>
           <div>
             <dt>締めリビジョン</dt>

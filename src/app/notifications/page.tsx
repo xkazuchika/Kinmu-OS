@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { Button, PageHeader, StatePanel, Toast } from "@/components/ui";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { formatDateTime } from "@/lib/date-format";
 
 type Notification = {
   createdAt: string;
@@ -24,6 +26,7 @@ async function payload(response: Response) {
 }
 
 export default function NotificationsPage() {
+  const timezone = useOrganizationTimezone();
   const router = useRouter();
   const [page, setPage] = useState<NotificationPage>({
     items: [],
@@ -153,7 +156,7 @@ export default function NotificationsPage() {
                     <small>{notification.summary}</small>
                   </span>
                   <time dateTime={notification.createdAt}>
-                    {new Date(notification.createdAt).toLocaleString("ja-JP")}
+                    {formatDateTime(notification.createdAt, timezone)}
                   </time>
                 </button>
               </li>

@@ -9,7 +9,15 @@ import type {
   SelectHTMLAttributes,
   TextareaHTMLAttributes,
 } from "react";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+
+import { useCurrentUserId } from "@/components/organization-timezone";
+import { tabIndexForKey } from "@/lib/view-tabs";
+import {
+  guidanceStorageKey,
+  readGuidanceCollapsed,
+  writeGuidanceCollapsed,
+} from "@/lib/guidance-preferences";
 
 function classes(...values: Array<string | undefined>) {
   return values.filter(Boolean).join(" ");
@@ -318,9 +326,12 @@ function adjacentMonth(month: string, delta: number) {
 }
 
 export function MonthNavigation({
+  hideLabel = false,
   month,
   onChange,
 }: {
+  /** Hide the visible month when the screen already shows it elsewhere. */
+  hideLabel?: boolean;
   month: string;
   onChange: (month: string) => void;
 }) {
@@ -337,7 +348,7 @@ export function MonthNavigation({
       >
         ← 前月
       </Button>
-      <strong aria-live="polite">{label}</strong>
+      {hideLabel ? null : <strong aria-live="polite">{label}</strong>}
       <Button
         aria-label={`${label}の翌月を表示`}
         onClick={() => onChange(adjacentMonth(month, 1))}
@@ -404,38 +415,77 @@ export function TaskContext({
   blockers = [],
   completion,
   prerequisites = [],
+  screenId,
 }: {
   blockers?: readonly string[];
   completion: string;
   prerequisites?: readonly string[];
+  /** Stable id of the screen, used to remember the collapsed state per user. */
+  screenId: string;
 }) {
+  const userId = useCurrentUserId();
+  const storageKey = guidanceStorageKey(userId, screenId);
+  const [collapsed, setCollapsed] = useState(false);
+  const bodyId = useId();
+
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setCollapsed(readGuidanceCollapsed(window.localStorage, storageKey)),
+      0,
+    );
+    return () => window.clearTimeout(timer);
+  }, [storageKey]);
+
+  function toggle() {
+    const next = !collapsed;
+    setCollapsed(next);
+    writeGuidanceCollapsed(window.localStorage, storageKey, next);
+  }
+
   return (
-    <section className="ui-task-context" aria-label="この画面で完了すること">
-      <div>
-        <h2>完了の目安</h2>
-        <p>{completion}</p>
-      </div>
-      {prerequisites.length > 0 ? (
-        <div>
-          <h3>開始前に確認</h3>
-          <ul>
-            {prerequisites.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
+    <>
+      <section
+        aria-label="この画面で完了すること"
+        className="ui-task-context"
+        data-collapsed={collapsed || undefined}
+      >
+        <div className="ui-task-context__summary">
+          <h2>完了の目安</h2>
+          <p>{completion}</p>
+          <button
+            aria-controls={bodyId}
+            aria-expanded={!collapsed}
+            className="ui-task-context__toggle"
+            onClick={toggle}
+            type="button"
+          >
+            {collapsed ? "案内を表示" : "案内を折りたたむ"}
+          </button>
         </div>
-      ) : null}
+        <div className="ui-task-context__body" hidden={collapsed} id={bodyId}>
+          {prerequisites.length > 0 ? (
+            <>
+              <h3>開始前に確認</h3>
+              <ul>
+                {prerequisites.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </div>
+      </section>
       {blockers.length > 0 ? (
-        <div className="ui-task-context__blockers">
+        <section aria-label="現在の阻害要因" className="ui-task-context__blockers">
           <h3>現在の阻害要因</h3>
           <ul>
             {blockers.map((item) => (
               <li key={item}>{item}</li>
             ))}
           </ul>
-        </div>
+        </section>
       ) : null}
-    </section>
+    </>
   );
 }
 
@@ -453,6 +503,79 @@ export function PrimaryActionGroup({
       <div className="ui-primary-actions__main">{children}</div>
       {secondary ? <div className="ui-primary-actions__secondary">{secondary}</div> : null}
       {destructive ? <div className="ui-primary-actions__danger">{destructive}</div> : null}
+    </div>
+  );
+}
+
+export function ViewTabs<View extends string>({
+  current,
+  idPrefix,
+  label,
+  onChange,
+  views,
+}: {
+  current: View;
+  idPrefix: string;
+  label: string;
+  onChange: (view: View) => void;
+  views: readonly { id: View; label: string }[];
+}) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  return (
+    <div aria-label={label} className="ui-view-tabs" role="tablist">
+      {views.map((view, index) => {
+        const selected = view.id === current;
+        return (
+          <button
+            aria-controls={`${idPrefix}-panel-${view.id}`}
+            aria-selected={selected}
+            className="ui-view-tabs__tab"
+            id={`${idPrefix}-tab-${view.id}`}
+            key={view.id}
+            onClick={() => onChange(view.id)}
+            onKeyDown={(event) => {
+              const next = tabIndexForKey(event.key, index, views.length);
+              if (next === undefined) return;
+              event.preventDefault();
+              tabRefs.current[next]?.focus();
+              onChange(views[next].id);
+            }}
+            ref={(element) => {
+              tabRefs.current[index] = element;
+            }}
+            role="tab"
+            tabIndex={selected ? 0 : -1}
+            type="button"
+          >
+            {view.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ViewTabPanel({
+  children,
+  current,
+  idPrefix,
+  view,
+}: {
+  children: ReactNode;
+  current: string;
+  idPrefix: string;
+  view: string;
+}) {
+  return (
+    <div
+      aria-labelledby={`${idPrefix}-tab-${view}`}
+      className="ui-view-tabs__panel"
+      hidden={current !== view}
+      id={`${idPrefix}-panel-${view}`}
+      role="tabpanel"
+      tabIndex={0}
+    >
+      {children}
     </div>
   );
 }

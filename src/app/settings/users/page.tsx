@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { useUnsavedChanges } from "@/components/form-state";
 import {
@@ -8,6 +8,9 @@ import {
   Button,
   ConfirmDialog,
   Field,
+  FilterBar,
+  FilterChip,
+  ListHeader,
   PageHeader,
   ResultSummary,
   SelectField,
@@ -16,21 +19,19 @@ import {
   TaskContext,
   Toast,
 } from "@/components/ui";
+import { RoleChangeDetails } from "@/components/role-change-details";
+import {
+  activeUserFilterLabels,
+  emptyUserFilters,
+  filterUsers,
+  roleLabels,
+  userStatusLabels,
+  type AdminUser,
+  type AdminUserRole,
+  type UserFilters,
+} from "@/lib/user-admin";
 
-type User = {
-  displayName: string;
-  email: string;
-  id: string;
-  role: "owner" | "hr_admin" | "approver" | "employee";
-  status: "active" | "disabled" | "pending_setup";
-};
-
-const roleLabel: Record<User["role"], string> = {
-  approver: "承認者",
-  employee: "従業員",
-  hr_admin: "労務管理者",
-  owner: "所有者",
-};
+type User = AdminUser;
 
 export default function UsersSettingsPage() {
   const [error, setError] = useState<string>();
@@ -39,6 +40,11 @@ export default function UsersSettingsPage() {
     enabled: boolean;
     userId: string;
   }>();
+  const [pendingRole, setPendingRole] = useState<{ to: AdminUserRole; user: User }>();
+  // Focus goes back to the role select that opened the confirmation.
+  const roleTriggerRef = useRef<HTMLElement | null>(null);
+  const [success, setSuccess] = useState<string>();
+  const [filters, setFilters] = useState<UserFilters>(emptyUserFilters);
   const [setupUrl, setSetupUrl] = useState<string>();
   const [users, setUsers] = useState<User[]>([]);
   const [dirty, setDirty] = useState(false);
@@ -90,7 +96,13 @@ export default function UsersSettingsPage() {
     await loadUsers();
   }
 
-  async function updateUser(userId: string, values: Record<string, unknown>) {
+  async function updateUser(
+    userId: string,
+    values: Record<string, unknown>,
+    successMessage: string,
+  ) {
+    setError(undefined);
+    setSuccess(undefined);
     const response = await fetch(`/api/users/${userId}`, {
       body: JSON.stringify(values),
       headers: { "content-type": "application/json" },
@@ -103,8 +115,12 @@ export default function UsersSettingsPage() {
       return;
     }
 
+    setSuccess(successMessage);
     await loadUsers();
   }
+
+  const visibleUsers = filterUsers(users, filters);
+  const filterLabels = activeUserFilterLabels(filters);
 
   return (
     <main className="settings-page">
@@ -120,6 +136,7 @@ export default function UsersSettingsPage() {
         ログインできる人、役割、従業員台帳との紐付け前提を管理します。
       </PageHeader>
       <TaskContext
+        screenId="settings.users"
         completion="設定リンクを本人へ渡し、有効な利用者と正しい役割を確認します。"
         prerequisites={["従業員本人には、従業員台帳側で利用者を紐付けてください。"]}
       />
@@ -166,7 +183,81 @@ export default function UsersSettingsPage() {
           <h2 id="users-heading">利用者一覧</h2>
         </div>
         <Toast tone="error">{error}</Toast>
-        {users.length === 0 ? (
+        <Toast tone="success">{success}</Toast>
+        <FilterBar>
+          <Field
+            fieldSize="medium"
+            id="user-filter-query"
+            label="氏名・メールアドレス"
+            onChange={(event) => setFilters({ ...filters, query: event.target.value })}
+            type="search"
+            value={filters.query}
+          />
+          <SelectField
+            id="user-filter-role"
+            label="役割"
+            onChange={(event) =>
+              setFilters({ ...filters, role: event.target.value as UserFilters["role"] })
+            }
+            value={filters.role}
+          >
+            <option value="">すべて</option>
+            {Object.entries(roleLabels).map(([role, label]) => (
+              <option key={role} value={role}>
+                {label}
+              </option>
+            ))}
+          </SelectField>
+          <SelectField
+            id="user-filter-status"
+            label="状態"
+            onChange={(event) =>
+              setFilters({ ...filters, status: event.target.value as UserFilters["status"] })
+            }
+            value={filters.status}
+          >
+            <option value="">すべて</option>
+            {Object.entries(userStatusLabels).map(([status, label]) => (
+              <option key={status} value={status}>
+                {label}
+              </option>
+            ))}
+          </SelectField>
+        </FilterBar>
+        {users.length > 0 ? (
+          <ListHeader
+            actions={
+              filterLabels.length > 0 ? (
+                <Button onClick={() => setFilters(emptyUserFilters)} type="button" variant="text">
+                  条件を解除
+                </Button>
+              ) : undefined
+            }
+            filteredCount={visibleUsers.length}
+            totalCount={users.length}
+          >
+            {filterLabels.length > 0
+              ? filterLabels.map((label) => <FilterChip key={label}>{label}</FilterChip>)
+              : null}
+          </ListHeader>
+        ) : null}
+        {users.length > 0 && visibleUsers.length === 0 ? (
+          <StatePanel
+            action={
+              <Button
+                onClick={() => setFilters(emptyUserFilters)}
+                type="button"
+                variant="secondary"
+              >
+                条件を解除して全員を表示
+              </Button>
+            }
+            kind="noSearchResults"
+            title="条件に一致する利用者はいません"
+          >
+            <p>氏名・メールアドレス、役割、状態の条件を見直してください。</p>
+          </StatePanel>
+        ) : users.length === 0 ? (
           <StatePanel
             action={
               <Button onClick={() => void loadUsers()} type="button" variant="secondary">
@@ -194,30 +285,28 @@ export default function UsersSettingsPage() {
               </tr>
             </thead>
             <tbody>
-              {users.map((user) => (
+              {visibleUsers.map((user) => (
                 <tr key={user.id}>
                   <td data-label="氏名">{user.displayName}</td>
                   <td data-label="メールアドレス">{user.email}</td>
                   <td data-label="役割">
                     <select
                       aria-label={`${user.displayName}の役割`}
-                      onChange={(event) => void updateUser(user.id, { role: event.target.value })}
+                      // The change is only saved after the confirmation dialog.
+                      onChange={(event) => {
+                        roleTriggerRef.current = event.currentTarget;
+                        setPendingRole({ to: event.target.value as AdminUserRole, user });
+                      }}
                       value={user.role}
                     >
-                      {Object.entries(roleLabel).map(([role, label]) => (
+                      {Object.entries(roleLabels).map(([role, label]) => (
                         <option key={role} value={role}>
                           {label}
                         </option>
                       ))}
                     </select>
                   </td>
-                  <td data-label="状態">
-                    {user.status === "active"
-                      ? "有効"
-                      : user.status === "disabled"
-                        ? "無効"
-                        : "設定待ち"}
-                  </td>
+                  <td data-label="状態">{userStatusLabels[user.status]}</td>
                   <td data-label="操作">
                     <Button
                       onClick={() => {
@@ -245,7 +334,13 @@ export default function UsersSettingsPage() {
         onCancel={() => setPendingAction(undefined)}
         onConfirm={() => {
           if (pendingAction) {
-            void updateUser(pendingAction.userId, { enabled: pendingAction.enabled });
+            void updateUser(
+              pendingAction.userId,
+              { enabled: pendingAction.enabled },
+              pendingAction.enabled
+                ? `${pendingAction.displayName}を再有効化しました。`
+                : `${pendingAction.displayName}を無効化しました。`,
+            );
           }
           setPendingAction(undefined);
         }}
@@ -255,6 +350,33 @@ export default function UsersSettingsPage() {
         {pendingAction?.enabled
           ? `${pendingAction.displayName}が再びログインできるようになります。`
           : `${pendingAction?.displayName ?? "この利用者"}は直ちにログインできなくなります。過去の記録は保持されます。`}
+      </ConfirmDialog>
+      <ConfirmDialog
+        confirmLabel="役割を変更"
+        onCancel={() => setPendingRole(undefined)}
+        onConfirm={() => {
+          if (pendingRole) {
+            void updateUser(
+              pendingRole.user.id,
+              { role: pendingRole.to },
+              `${pendingRole.user.displayName}の役割を${roleLabels[pendingRole.to]}に変更しました。`,
+            );
+          }
+          setPendingRole(undefined);
+        }}
+        open={Boolean(pendingRole)}
+        returnFocusRef={roleTriggerRef}
+        title="役割を変更しますか？"
+      >
+        {pendingRole ? (
+          <RoleChangeDetails
+            displayName={pendingRole.user.displayName}
+            from={pendingRole.user.role}
+            to={pendingRole.to}
+          />
+        ) : (
+          <p />
+        )}
       </ConfirmDialog>
     </main>
   );

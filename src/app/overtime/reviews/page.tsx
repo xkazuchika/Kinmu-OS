@@ -12,6 +12,10 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { formatDuration, formatTime, formatWorkDate } from "@/lib/date-format";
+import type { PunchType } from "@/lib/attendance";
+import { punchTypeLabels } from "@/lib/display-labels";
 
 type Status = "approved" | "cancelled" | "pending" | "rejected";
 type Kind = "holiday_work" | "overtime";
@@ -49,9 +53,6 @@ const statusLabels: Record<Status, string> = {
   rejected: "却下",
 };
 const kindLabels: Record<Kind, string> = { holiday_work: "休日出勤", overtime: "残業" };
-const time = (value: string) =>
-  new Date(value).toLocaleString("ja-JP", { hour: "2-digit", minute: "2-digit" });
-
 async function payload(response: Response) {
   return (await response.json()) as Record<string, unknown>;
 }
@@ -67,6 +68,8 @@ export default function OvertimeReviewsPage() {
   const [error, setError] = useState<string>();
   const [success, setSuccess] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
+  const timezone = useOrganizationTimezone();
+  const time = (value: string) => formatTime(value, timezone, detail?.request.workDate);
 
   const load = useCallback(async () => {
     const parameters = new URLSearchParams({ status });
@@ -187,7 +190,7 @@ export default function OvertimeReviewsPage() {
                         <strong>
                           {row.employeeNumber} {row.displayName}
                         </strong>
-                        <small>{row.request.workDate}</small>
+                        <small>{formatWorkDate(row.request.workDate)}</small>
                       </span>
                       <span>
                         {kindLabels[row.request.kind]}
@@ -215,7 +218,7 @@ export default function OvertimeReviewsPage() {
                 <header>
                   <div>
                     <h3>
-                      {kindLabels[detail.request.kind]}・{detail.request.workDate}
+                      {kindLabels[detail.request.kind]}・{formatWorkDate(detail.request.workDate)}
                     </h3>
                     <p>{detail.request.reason}</p>
                   </div>
@@ -227,12 +230,12 @@ export default function OvertimeReviewsPage() {
                   <div>
                     <dt>予定時間</dt>
                     <dd>
-                      {time(detail.request.plannedStartAt)}–{time(detail.request.plannedEndAt)}
+                      {time(detail.request.plannedStartAt)}〜{time(detail.request.plannedEndAt)}
                     </dd>
                   </div>
                   <div>
                     <dt>申請分</dt>
-                    <dd>{detail.request.plannedMinutes}分</dd>
+                    <dd>{formatDuration(detail.request.plannedMinutes)}</dd>
                   </div>
                   <div>
                     <dt>予定休憩</dt>
@@ -265,7 +268,10 @@ export default function OvertimeReviewsPage() {
                       <td>
                         {detail.punches.length
                           ? detail.punches
-                              .map((punch) => `${punch.type} ${time(punch.occurredAt)}`)
+                              .map(
+                                (punch) =>
+                                  `${punchTypeLabels[punch.type as PunchType] ?? punch.type} ${time(punch.occurredAt)}`,
+                              )
                               .join(" / ")
                           : "なし"}
                       </td>

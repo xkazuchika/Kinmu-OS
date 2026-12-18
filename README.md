@@ -100,6 +100,8 @@ v0.8からv0.9では、通知種別と通知参照先の組織境界検査を追
 
 v0.9.0からv0.9.1は、Next.jsのリモートコード実行などの脆弱性を修正するセキュリティ修正版です。DBスキーマは変わりませんが、実行環境がNode.js 26へ変わるため、更新前バックアップを取得して`APP_VERSION=0.9.1`を設定し、`scripts/update.sh`でイメージを再ビルドしてください。v0.9.0以前を利用中の環境は早めに更新してください。詳しくは [v0.9.1更新ガイド](docs/v0.9.1-upgrade.md) を参照してください。
 
+v0.9.1からv0.10.0は、承認画面の申請内容の読みやすさ、日時表記の統一、ホーム・勤怠一覧・休暇・利用者管理の操作性を改善する版です。DBマイグレーションはなく、DBスキーマ、権限、実行環境は変わりません。更新前バックアップを取得して`APP_VERSION=0.10.0`を設定し、`scripts/update.sh`を実行してください。詳しくは [v0.10更新ガイド](docs/v0.10-upgrade.md) を参照してください。
+
 ## 要対応の通知worker
 
 「要対応」は未退勤・未解決勤務日・承認期限超過・再申請待ちを現在の権限で集計します。日次通知は独立した非rootのworkerが15分ごとに確認し、組織の現地時刻9時以降、組織・利用者・日付ごとに最大1件作成します。ログインや画面アクセスは不要です。停止期間の過去日分は送らず、再開した当日分だけを作成します。差し戻しは現地日付の翌日から対象です。
@@ -148,4 +150,4 @@ CONFIRM_RESTORE=EMPTY_DATABASE scripts/restore.sh backups/kinmu-YYYYMMDDTHHMMSSZ
 
 コードは [GNU AGPL-3.0-only](LICENSE) で配布します。ネットワーク経由で改変版を提供する場合、利用者が対応ソースを取得できるようにする必要があります。名称とロゴは [TRADEMARKS.md](TRADEMARKS.md) を参照してください。貢献、行動規範、脆弱性報告、リリース方針は各文書を参照してください。
 
-v0.9.1の検証範囲と既知の制限は [v0.9.1リリース候補レビュー](docs/v0.9.1-release-candidate-review.md)、v0.9の機能の検証範囲、既知の制限、更新時の注意事項は [v0.9リリース候補レビュー](docs/v0.9-release-candidate-review.md) に記録します。詳細なシナリオは [要対応・日次通知の検証記録](docs/action-center-validation.md)、前版の記録は [v0.8リリース候補レビュー](docs/v0.8-release-candidate-review.md) と [v0.8テストシナリオ対応表](docs/v0.8-test-scenario-matrix.md) に残しています。
+v0.10.0の検証範囲と既知の制限は [v0.10リリース候補レビュー](docs/v0.10-release-candidate-review.md)、v0.9.1は [v0.9.1リリース候補レビュー](docs/v0.9.1-release-candidate-review.md)、v0.9の機能の検証範囲、既知の制限、更新時の注意事項は [v0.9リリース候補レビュー](docs/v0.9-release-candidate-review.md) に記録します。詳細なシナリオは [要対応・日次通知の検証記録](docs/action-center-validation.md)、前版の記録は [v0.8リリース候補レビュー](docs/v0.8-release-candidate-review.md) と [v0.8テストシナリオ対応表](docs/v0.8-test-scenario-matrix.md) に残しています。
