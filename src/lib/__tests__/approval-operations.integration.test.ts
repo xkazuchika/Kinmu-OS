@@ -1,4 +1,6 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { expectAuditLogsFullyDescribed } from "@/lib/__tests__/audit-log-coverage";
 import { and, eq, sql } from "drizzle-orm";
 
 import {
@@ -51,6 +53,10 @@ describeDatabase("approval routing and scoped inbox", () => {
 
   beforeEach(async () => {
     await client.db.execute(sql`TRUNCATE TABLE organizations CASCADE`);
+  });
+
+  afterEach(async () => {
+    await expectAuditLogsFullyDescribed(client.db);
   });
 
   afterAll(async () => {

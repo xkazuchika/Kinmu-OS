@@ -48,6 +48,65 @@ export function validateOrganizationTimezone(value: string): OrganizationTimezon
   return value;
 }
 
+function formattedLocalParts(instant: Date, timezone: OrganizationTimezone) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    day: "2-digit",
+    hour: "2-digit",
+    hour12: false,
+    minute: "2-digit",
+    month: "2-digit",
+    timeZone: timezone,
+    year: "numeric",
+  }).formatToParts(instant);
+  const values = new Map(parts.map((part) => [part.type, part.value]));
+  return `${values.get("year")}-${values.get("month")}-${values.get("day")}T${values.get("hour")}:${values.get("minute")}`;
+}
+
+/**
+ * The instant at which the organization's wall clock shows `workDate localTime`.
+ * Rejects local times that do not exist or are ambiguous because of a DST change.
+ */
+export function organizationLocalDateTimeToInstant(
+  timezone: OrganizationTimezone,
+  workDate: string,
+  localTime: string,
+  label = "日時",
+): Date {
+  if (!/^\d{4}-(0[1-9]|1[0-2])-([012]\d|3[01])$/.test(workDate)) {
+    throw new TimeValidationError(`${label}をYYYY-MM-DD形式で入力してください。`);
+  }
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(localTime)) {
+    throw new TimeValidationError(`${label}をHH:mm形式で入力してください。`);
+  }
+  const target = `${workDate}T${localTime}`;
+  const [year, month, day] = workDate.split("-").map(Number);
+  const [hour, minute] = localTime.split(":").map(Number);
+  const targetEpoch = Date.UTC(year, month - 1, day, hour, minute);
+  let candidate = new Date(targetEpoch);
+
+  try {
+    for (let iteration = 0; iteration < 3; iteration += 1) {
+      const displayed = formattedLocalParts(candidate, timezone);
+      const displayedEpoch = Date.parse(`${displayed}:00.000Z`);
+      candidate = new Date(candidate.getTime() + targetEpoch - displayedEpoch);
+    }
+  } catch {
+    throw new TimeValidationError("組織タイムゾーンを確認できませんでした。");
+  }
+  if (formattedLocalParts(candidate, timezone) !== target) {
+    throw new TimeValidationError(`${label}は組織タイムゾーンに存在しない日時です。`);
+  }
+  const alternatives = new Set<number>();
+  for (let offset = -180; offset <= 180; offset += 1) {
+    const instant = new Date(candidate.getTime() + offset * 60_000);
+    if (formattedLocalParts(instant, timezone) === target) alternatives.add(instant.getTime());
+  }
+  if (alternatives.size > 1) {
+    throw new TimeValidationError(`${label}は夏時間の切替で曖昧な日時です。`);
+  }
+  return candidate;
+}
+
 export function workDateFor(instant: Date, timezone: OrganizationTimezone): WorkDate {
   if (Number.isNaN(instant.getTime())) {
     throw new TimeValidationError("A valid instant is required.");

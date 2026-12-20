@@ -1,6 +1,7 @@
 import { and, count, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 
 import type { AppDatabase } from "@/lib/db/client";
+import { organizationLocalDateTimeToInstant } from "@/lib/time";
 import { projectOperationalAttendanceMonth } from "@/lib/attendance-operations";
 import { countOpenAttendanceCorrections } from "@/lib/attendance-corrections";
 import {
@@ -126,6 +127,40 @@ export function csv(rows: unknown[][]) {
   return `\uFEFF${rows.map((row) => row.map(escapeCsv).join(",")).join("\r\n")}\r\n`;
 }
 
+export const AUDIT_SEARCH_LIMIT = 500;
+
+function nextWorkDate(workDate: string) {
+  const [year, month, day] = workDate.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+}
+
+/**
+ * Turns the start and end dates of an audit search into a half-open range of
+ * instants: from the start date's midnight to the midnight after the end date,
+ * both in the organization's timezone. Throws `TimeValidationError` for dates
+ * that are malformed or do not exist.
+ */
+export function auditSearchPeriod(
+  input: Readonly<{ from?: string | null; to?: string | null }>,
+  timezone: string,
+): { from?: Date; to?: Date } {
+  const period: { from?: Date; to?: Date } = {};
+  if (input.from) {
+    period.from = organizationLocalDateTimeToInstant(timezone, input.from, "00:00", "開始日");
+  }
+  if (input.to) {
+    // Validates the end date itself before moving to the following midnight.
+    organizationLocalDateTimeToInstant(timezone, input.to, "00:00", "終了日");
+    period.to = organizationLocalDateTimeToInstant(
+      timezone,
+      nextWorkDate(input.to),
+      "00:00",
+      "終了日",
+    );
+  }
+  return period;
+}
+
 export function searchAuditLogs(
   db: AppDatabase,
   input: {
@@ -222,5 +257,5 @@ export function searchAuditLogs(
     .from(auditLogs)
     .where(and(...conditions))
     .orderBy(desc(auditLogs.occurredAt))
-    .limit(500);
+    .limit(AUDIT_SEARCH_LIMIT);
 }

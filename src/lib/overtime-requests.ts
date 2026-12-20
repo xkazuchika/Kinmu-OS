@@ -20,7 +20,13 @@ import {
   overtimeWorkRequests,
 } from "@/lib/db/schema";
 import { effectiveOvertimePolicy } from "@/lib/overtime-policies";
-import { minutesBetween, workDateFor, type WorkDate } from "@/lib/time";
+import {
+  minutesBetween,
+  organizationLocalDateTimeToInstant,
+  TimeValidationError,
+  workDateFor,
+  type WorkDate,
+} from "@/lib/time";
 import { resolveWorkSchedule, validateWorkDate } from "@/lib/work-calendar";
 
 type OvertimeQueryDatabase = Pick<AppDatabase, "select">;
@@ -63,20 +69,6 @@ function nextDate(value: string) {
   return new Date(date.getTime() + 86_400_000).toISOString().slice(0, 10) as WorkDate;
 }
 
-function formattedLocalParts(instant: Date, timezone: string) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    day: "2-digit",
-    hour: "2-digit",
-    hour12: false,
-    minute: "2-digit",
-    month: "2-digit",
-    timeZone: timezone,
-    year: "numeric",
-  }).formatToParts(instant);
-  const values = new Map(parts.map((part) => [part.type, part.value]));
-  return `${values.get("year")}-${values.get("month")}-${values.get("day")}T${values.get("hour")}:${values.get("minute")}`;
-}
-
 export function localDateTimeToInstant(
   timezone: string,
   workDate: string,
@@ -84,34 +76,14 @@ export function localDateTimeToInstant(
   label = "日時",
 ) {
   const date = validateWorkDate(workDate, label);
-  const time = validateLocalTime(localTime, label);
-  const target = `${date}T${time}`;
-  const [year, month, day] = date.split("-").map(Number);
-  const [hour, minute] = time.split(":").map(Number);
-  let candidate = new Date(Date.UTC(year, month - 1, day, hour, minute));
-
   try {
-    for (let iteration = 0; iteration < 3; iteration += 1) {
-      const displayed = formattedLocalParts(candidate, timezone);
-      const displayedEpoch = Date.parse(`${displayed}:00.000Z`);
-      const targetEpoch = Date.UTC(year, month - 1, day, hour, minute);
-      candidate = new Date(candidate.getTime() + targetEpoch - displayedEpoch);
+    return organizationLocalDateTimeToInstant(timezone, date, localTime, label);
+  } catch (error) {
+    if (error instanceof TimeValidationError) {
+      throw new OvertimeRequestValidationError(error.message);
     }
-  } catch {
-    throw new OvertimeRequestValidationError("組織タイムゾーンを確認できませんでした。");
+    throw error;
   }
-  if (formattedLocalParts(candidate, timezone) !== target) {
-    throw new OvertimeRequestValidationError(`${label}は組織タイムゾーンに存在しない日時です。`);
-  }
-  const alternatives = new Set<number>();
-  for (let offset = -180; offset <= 180; offset += 1) {
-    const instant = new Date(candidate.getTime() + offset * 60_000);
-    if (formattedLocalParts(instant, timezone) === target) alternatives.add(instant.getTime());
-  }
-  if (alternatives.size > 1) {
-    throw new OvertimeRequestValidationError(`${label}は夏時間の切替で曖昧な日時です。`);
-  }
-  return candidate;
 }
 
 export function plannedOvertimeRange(

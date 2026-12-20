@@ -1890,3 +1890,72 @@ test("role changes need confirmation and the user list can be filtered", async (
   await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v010-users-mobile.png" });
   expect(problems).toEqual([]);
 });
+
+test("audit log reads in business terms and can be narrowed by name", async ({ page }) => {
+  const problems = collectConsoleProblems(page);
+  const uuidPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  await page.setViewportSize({ height: 900, width: 1440 });
+  await login(page, owner.email, owner.password);
+  await page.goto("/audit");
+  await expect(page.getByRole("heading", { level: 1, name: "監査ログ" })).toBeVisible();
+
+  const form = page.getByRole("form", { name: "監査ログの検索条件" });
+  await expect(form.locator("details[open]")).toHaveCount(0);
+  await expect(
+    form.locator("#audit-action").locator("option", { hasText: "ログイン失敗" }),
+  ).toHaveCount(1);
+  await expect(form.getByLabel("操作者ID")).toHaveCount(0);
+
+  await Promise.all([
+    page.waitForResponse((response) => response.url().includes("/api/audit?")),
+    page.getByRole("button", { name: "最新ログを表示" }).click(),
+  ]);
+  const table = page.getByRole("table", { name: "監査ログ" });
+  await expect(table).toBeVisible();
+  const tableText = await table.innerText();
+  expect(tableText).not.toMatch(uuidPattern);
+  expect(tableText).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
+  expect(tableText).not.toContain('{"');
+
+  // Narrow by operation and actor, both chosen by name.
+  await form.locator("#audit-action").selectOption({ label: "ログイン" });
+  await form.locator("#audit-actor").selectOption({ label: "管理 太郎" });
+  await Promise.all([
+    page.waitForResponse((response) => response.url().includes("/api/audit?")),
+    form.getByRole("button", { name: "検索" }).click(),
+  ]);
+  const rows = table.locator("tbody tr");
+  await expect(rows.first()).toBeVisible();
+  const rowCount = await rows.count();
+  for (let index = 0; index < Math.min(rowCount, 5); index += 1) {
+    await expect(rows.nth(index).locator('td[data-label="操作"]')).toHaveText("ログイン");
+    await expect(rows.nth(index).locator('td[data-label="操作者"]')).toHaveText("管理 太郎");
+  }
+
+  // Approval records name the target employee and lead to the approval detail.
+  await form.locator("#audit-action").selectOption({ label: "承認申請の提出" });
+  await form.locator("#audit-actor").selectOption({ label: "すべて" });
+  await Promise.all([
+    page.waitForResponse((response) => response.url().includes("/api/audit?")),
+    form.getByRole("button", { name: "検索" }).click(),
+  ]);
+  const approvalRow = rows.first();
+  await expect(approvalRow.locator('td[data-label="対象"]')).toContainText("承認案件");
+  await approvalRow.getByText("詳細を表示").click();
+  const detail = approvalRow.locator(".audit-detail__list");
+  await expect(detail).toBeVisible();
+  await expect(detail).toContainText("申請種別");
+  expect(await detail.innerText()).not.toMatch(uuidPattern);
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v0101-audit-desktop.png" });
+
+  await page.setViewportSize({ height: 900, width: 320 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v0101-audit-320.png" });
+
+  await approvalRow.locator('td[data-label="対象"] a').click();
+  await expect(page).toHaveURL(/\/approvals\/[0-9a-f-]{36}$/);
+  await expect(page.locator("main h1").first()).toBeVisible();
+  expect(problems).toEqual([]);
+});

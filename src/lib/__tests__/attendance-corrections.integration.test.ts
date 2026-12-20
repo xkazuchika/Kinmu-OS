@@ -1,6 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { expectAuditLogsFullyDescribed } from "@/lib/__tests__/audit-log-coverage";
 import { PATCH as reviewPatch } from "@/app/api/attendance/correction-reviews/[requestId]/route";
 import { GET as exportGet } from "@/app/api/exports/[kind]/route";
 import { GET as reviewsGet } from "@/app/api/attendance/correction-reviews/route";
@@ -56,6 +57,10 @@ describeDatabase("attendance correction workflow", () => {
   beforeEach(async () => {
     await client.db.execute(sql`TRUNCATE TABLE organizations CASCADE`);
     await closeDatabase();
+  });
+
+  afterEach(async () => {
+    await expectAuditLogsFullyDescribed(client.db);
   });
 
   afterAll(async () => {

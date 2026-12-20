@@ -1,4 +1,6 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { expectAuditLogsFullyDescribed } from "@/lib/__tests__/audit-log-coverage";
 import { eq, sql } from "drizzle-orm";
 
 import { AttendanceClosingConflictError } from "@/lib/attendance-closing";
@@ -67,6 +69,10 @@ describeDatabase("leave request review and absence", () => {
         organizations
       CASCADE
     `);
+  });
+
+  afterEach(async () => {
+    await expectAuditLogsFullyDescribed(client.db);
   });
 
   afterAll(async () => {

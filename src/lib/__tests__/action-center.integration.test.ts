@@ -1,4 +1,6 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { expectAuditLogsFullyDescribed } from "@/lib/__tests__/audit-log-coverage";
 import { writeFile } from "node:fs/promises";
 import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
@@ -39,6 +41,10 @@ describe.skipIf(!url)("attendance action center", () => {
     await db.execute(sql`SET client_min_messages TO WARNING`);
     await db.execute(sql`TRUNCATE organizations CASCADE`);
   });
+  afterEach(async () => {
+    await expectAuditLogsFullyDescribed(client.db);
+  });
+
   afterAll(async () => {
     await db.execute(sql`SET client_min_messages TO WARNING`);
     await db.execute(sql`TRUNCATE organizations CASCADE`);

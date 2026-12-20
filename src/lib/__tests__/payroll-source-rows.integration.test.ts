@@ -1,4 +1,6 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { expectAuditLogsFullyDescribed } from "@/lib/__tests__/audit-log-coverage";
 import { sql } from "drizzle-orm";
 
 import type { SessionActor } from "@/lib/authorization";
@@ -24,6 +26,10 @@ describeDatabase("payroll source rows", () => {
   beforeEach(async () => {
     await client.db.execute(sql`TRUNCATE TABLE organizations CASCADE`);
   });
+  afterEach(async () => {
+    await expectAuditLogsFullyDescribed(client.db);
+  });
+
   afterAll(async () => {
     await client.db.execute(sql`TRUNCATE TABLE organizations CASCADE`);
     await client.close();

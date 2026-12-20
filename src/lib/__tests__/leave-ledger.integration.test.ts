@@ -1,4 +1,6 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { expectAuditLogsFullyDescribed } from "@/lib/__tests__/audit-log-coverage";
 import { eq, sql } from "drizzle-orm";
 
 import type { SessionActor } from "@/lib/authorization";
@@ -56,6 +58,10 @@ describeDatabase("leave type and append-only ledger", () => {
         organizations
       CASCADE
     `);
+  });
+
+  afterEach(async () => {
+    await expectAuditLogsFullyDescribed(client.db);
   });
 
   afterAll(async () => {
