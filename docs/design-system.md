@@ -1,6 +1,6 @@
 # Kinmu-OS UI foundations
 
-Since v0.11, Kinmu-OS follows one rule for color: everyday information is ink, exceptions are vermilion, and anything you can press is evergreen. Work sits on white sheets over a pale paper canvas, separated by quiet rules rather than shadows. The older concept images in this folder describe v0.1 and are kept for history only.
+Since v0.11, Kinmu-OS follows one rule for color: everyday information is ink, exceptions are vermilion, and anything you can press is evergreen. Work sits on white sheets over a pale paper canvas, separated by quiet rules rather than shadows. Earlier design references (v0.1 and v0.7) were removed in v0.11 and remain available in git history.
 
 ## Color roles
 
@@ -40,6 +40,17 @@ Since v0.11, Kinmu-OS follows one rule for color: everyday information is ink, e
 - Each screen states its purpose once, under the H1, through `PageHeader`. The top bar shows only the breadcrumb and help link.
 - Radii are small (`--radius-sm` 4px to `--radius-lg` 8px). Sheets use a 1px rule, not a shadow.
 - Tables become labelled cards below 48rem and never scroll horizontally at 320px.
+
+## Wording
+
+UI text is Japanese. These principles carry over from the v0.7 language guide.
+
+- State what the screen is for in one sentence, not just its name.
+- Buttons name the object and the result: 「勤怠CSVを生成」「2026年7月を締める」「休暇申請を提出」, not 「実行」「確定」「送信」.
+- Show business states in Japanese (審査待ち, 締め済み, 申請時間を超過); internal values are supplementary at most. The labels live in `src/lib/display-labels.ts` and the per-feature label maps.
+- Errors explain the cause and how to resolve it, without blaming the user.
+- Name the object instead of writing 「こちら」 or 「上記」. When a short row action says 「見る」 or 「編集」, include the object in its accessible name.
+- Form annotations: 「必須」 and 「任意」, the unit right after the input (分, 時間, 日), examples as 「例: 09:00」, ranges as 「10〜180分」, and a reason when a control is disabled (「対象月が締め済みのため変更できません」).
 
 ## Focus and disabled states
 
