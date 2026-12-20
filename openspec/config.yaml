@@ -1,20 +1,26 @@
 schema: spec-driven
+skillsScope: project
 
-# Project context (optional)
-# This is shown to AI when creating artifacts.
-# Add your tech stack, conventions, style guides, domain knowledge, etc.
-# Example:
-#   context: |
-#     Tech stack: TypeScript, React, Node.js
-#     We use conventional commits
-#     Domain: e-commerce platform
+# Project context shown to the AI when creating artifacts.
+context: |
+  Kinmu-OS は従業員100名以下の組織向けのセルフホスト型の労務・勤怠管理ソフト（AGPL-3.0-only）。
+  技術構成: Next.js 16（App Router）、React 19、TypeScript、Drizzle ORM、PostgreSQL 16、
+  Node.js 26、pnpm。テストは Vitest（DB統合テストは TEST_DATABASE_URL）と Playwright（Chromium）。
+  本番は Docker Compose（app・worker・migrator・db）で、更新は scripts/update.sh。
+  役割は所有者・労務管理者・承認担当者・従業員。権限と組織境界はサーバー側で検査する。
+  画面と文書は日本語。日時は組織のタイムゾーンで扱い、時刻は「9:02」の形で表示する。
+  CSP は default-src 'self'。外部サービス（書体、CDN、解析）には実行時に接続しない。
+  見た目は「普段は墨、例外は朱、操作は常盤」。朱は対応が必要な例外だけに使う（docs/design-system.md）。
+  開発は main へ直接コミットし、ブランチやPRは使わない。版ごとに docs/vX.Y-upgrade.md と
+  docs/vX.Y-release-candidate-review.md を作り、docs/UPGRADING.md の先頭へ追記する。
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always include a "Non-goals" section
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+# Per-artifact rules.
+rules:
+  proposal:
+    - 日本語で書く
+    - DBスキーマ・API・権限・実行環境への影響の有無を明記する
+  design:
+    - 既存のAPIやデータで実現できるかを先に検討し、変更が必要なら理由を書く
+  tasks:
+    - 最後に版の更新、更新ガイドとリリース候補レビュー、前版からの実際の更新検証を含める
+    - 画面を変えるタスクには、幅320で横スクロールしないことのE2E確認を含める
