@@ -40,6 +40,7 @@ export function ManagementHome({
           <section
             aria-labelledby={`dashboard-group-${group.id}`}
             className="dashboard-group"
+            data-group={group.id}
             key={group.id}
           >
             <h2 id={`dashboard-group-${group.id}`}>{group.title}</h2>

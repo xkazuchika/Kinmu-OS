@@ -104,6 +104,8 @@ v0.9.1からv0.10.0は、承認画面の申請内容の読みやすさ、日時�
 
 v0.10.0からv0.10.1は、監査ログの操作・操作者・対象・詳細を日本語と名前で表示し、名前で検索できるようにする修正版です。開始日・終了日を組織のタイムゾーンの日付として扱うよう直したため、同じ日付指定でも検索結果が変わることがあります。DBマイグレーションはなく、更新前バックアップを取得して`APP_VERSION=0.10.1`を設定し、`scripts/update.sh`を実行してください。詳しくは [v0.10.1更新ガイド](docs/v0.10.1-upgrade.md) を参照してください。
 
+v0.10.1からv0.11.0は、アプリ全体の色・書体・画面構成を読みやすく改める版です。対応が必要な例外だけを朱色で強調し、時刻と時間は桁をそろえて表示します。書体はアプリに同梱して自社のサーバーから配信します。DBマイグレーションはなく、DBスキーマ、API、権限、実行環境は変わりません。更新前バックアップを取得して`APP_VERSION=0.11.0`を設定し、`scripts/update.sh`を実行してから、開いているブラウザーを再読み込みしてください。詳しくは [v0.11更新ガイド](docs/v0.11-upgrade.md) を参照してください。
+
 ## 要対応の通知worker
 
 「要対応」は未退勤・未解決勤務日・承認期限超過・再申請待ちを現在の権限で集計します。日次通知は独立した非rootのworkerが15分ごとに確認し、組織の現地時刻9時以降、組織・利用者・日付ごとに最大1件作成します。ログインや画面アクセスは不要です。停止期間の過去日分は送らず、再開した当日分だけを作成します。差し戻しは現地日付の翌日から対象です。
@@ -150,6 +152,6 @@ CONFIRM_RESTORE=EMPTY_DATABASE scripts/restore.sh backups/kinmu-YYYYMMDDTHHMMSSZ
 
 ## 公開とライセンス
 
-コードは [GNU AGPL-3.0-only](LICENSE) で配布します。ネットワーク経由で改変版を提供する場合、利用者が対応ソースを取得できるようにする必要があります。名称とロゴは [TRADEMARKS.md](TRADEMARKS.md) を参照してください。貢献、行動規範、脆弱性報告、リリース方針は各文書を参照してください。
+コードは [GNU AGPL-3.0-only](LICENSE) で配布します。ネットワーク経由で改変版を提供する場合、利用者が対応ソースを取得できるようにする必要があります。名称とロゴは [TRADEMARKS.md](TRADEMARKS.md) を参照してください。画面の書体として同梱するBIZ UDPゴシックとBIZ UDゴシックは、SIL Open Font License 1.1で配布されている書体です（Fontsource経由）。貢献、行動規範、脆弱性報告、リリース方針は各文書を参照してください。
 
-v0.10.1の検証範囲と既知の制限は [v0.10.1リリース候補レビュー](docs/v0.10.1-release-candidate-review.md)、v0.10.0は [v0.10リリース候補レビュー](docs/v0.10-release-candidate-review.md)、v0.9.1は [v0.9.1リリース候補レビュー](docs/v0.9.1-release-candidate-review.md)、v0.9の機能の検証範囲、既知の制限、更新時の注意事項は [v0.9リリース候補レビュー](docs/v0.9-release-candidate-review.md) に記録します。詳細なシナリオは [要対応・日次通知の検証記録](docs/action-center-validation.md)、前版の記録は [v0.8リリース候補レビュー](docs/v0.8-release-candidate-review.md) と [v0.8テストシナリオ対応表](docs/v0.8-test-scenario-matrix.md) に残しています。
+v0.11.0の検証範囲と既知の制限は [v0.11リリース候補レビュー](docs/v0.11-release-candidate-review.md)、v0.10.1は [v0.10.1リリース候補レビュー](docs/v0.10.1-release-candidate-review.md)、v0.10.0は [v0.10リリース候補レビュー](docs/v0.10-release-candidate-review.md)、v0.9.1は [v0.9.1リリース候補レビュー](docs/v0.9.1-release-candidate-review.md)、v0.9の機能の検証範囲、既知の制限、更新時の注意事項は [v0.9リリース候補レビュー](docs/v0.9-release-candidate-review.md) に記録します。詳細なシナリオは [要対応・日次通知の検証記録](docs/action-center-validation.md)、前版の記録は [v0.8リリース候補レビュー](docs/v0.8-release-candidate-review.md) と [v0.8テストシナリオ対応表](docs/v0.8-test-scenario-matrix.md) に残しています。

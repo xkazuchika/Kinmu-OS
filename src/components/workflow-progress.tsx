@@ -25,27 +25,24 @@ export function WorkflowProgressPanel({
     return (
       <section className="workflow-progress workflow-progress--deferred">
         <header>
-          <div>
-            <p>初期設定の後</p>
-            <h2>{title}</h2>
-          </div>
-          <strong>
-            {progress.completedCount}/{progress.totalCount} 完了
-          </strong>
+          <h2>{title}</h2>
+          <p className="workflow-progress__count">初期設定の後に進めます</p>
         </header>
         <p>{deferredReason}</p>
         <details>
           <summary>工程を表示</summary>
           <ol>
-            {progress.steps.map((step) => (
+            {progress.steps.map((step, index) => (
               <li
                 className={`workflow-progress__step workflow-progress__step--${step.status}`}
                 key={step.id}
               >
-                <span aria-hidden="true" className="workflow-progress__marker" />
+                <span aria-hidden="true" className="workflow-progress__number">
+                  {index + 1}
+                </span>
                 <div>
-                  <span className="workflow-progress__status">{statusLabel[step.status]}</span>
                   <h3>{step.label}</h3>
+                  <span className="workflow-progress__status">{statusLabel[step.status]}</span>
                 </div>
               </li>
             ))}
@@ -57,28 +54,29 @@ export function WorkflowProgressPanel({
   return (
     <section className="workflow-progress">
       <header>
-        <div>
-          <p>{allComplete ? "準備完了" : "現在の進み具合"}</p>
-          <h2>{title}</h2>
-        </div>
-        <strong>
-          {progress.completedCount}/{progress.totalCount} 完了
-        </strong>
+        <h2>{title}</h2>
+        <p className="workflow-progress__count">
+          {allComplete
+            ? "すべての工程が完了しました"
+            : `${progress.totalCount}工程のうち${progress.completedCount}工程が完了`}
+        </p>
       </header>
       <ol>
-        {progress.steps.map((step) => (
+        {progress.steps.map((step, index) => (
           <li
             className={`workflow-progress__step workflow-progress__step--${step.status}`}
             key={step.id}
           >
-            <span aria-hidden="true" className="workflow-progress__marker" />
+            <span aria-hidden="true" className="workflow-progress__number">
+              {index + 1}
+            </span>
             <div>
-              <span className="workflow-progress__status">{statusLabel[step.status]}</span>
               <h3>{step.label}</h3>
+              <span className="workflow-progress__status">{statusLabel[step.status]}</span>
               {step.reason ? <p>{step.reason}</p> : null}
             </div>
             {step.status !== "completed" && step.status !== "not_applicable" ? (
-              <Link href={step.href}>
+              <Link className="ui-button ui-button--secondary" href={step.href}>
                 {step.status === "blocked" ? "対応する" : "この作業を開く"}
               </Link>
             ) : null}

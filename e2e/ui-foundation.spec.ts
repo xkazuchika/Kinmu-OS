@@ -392,6 +392,8 @@ test("employee home and records work at 320 CSS pixels", async ({ page }) => {
     await page.getByRole("button", { name: "退勤する" }).click();
   }
   await expect(page.getByRole("button", { name: "出勤する" })).toBeVisible();
+  // The screen purpose is shown once, under the page title, not again in the top bar.
+  await expect(page.getByText("現在の状態を確認し、次の打刻を記録します。")).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
@@ -421,8 +423,22 @@ test("employee home and records work at 320 CSS pixels", async ({ page }) => {
   await page.getByRole("button", { name: "休憩を終了" }).click();
   await page.getByRole("button", { name: "退勤する" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "退勤済み" })).toBeVisible();
+  // Today's punches read like a time card, in the order they happened.
+  await expect(page.locator('dl[aria-label="今日のタイムカード"]')).toBeVisible();
+  const punchLabels = await page
+    .locator('dl[aria-label="今日のタイムカード"] dt')
+    .allTextContents();
+  expect(punchLabels.slice(-4)).toEqual(["出勤", "休憩の開始", "休憩の終了", "退勤"]);
+  for (const value of await page
+    .locator('dl[aria-label="今日のタイムカード"] dd time')
+    .allTextContents()) {
+    expect(value).toMatch(/^\d{1,2}:\d{2}$/);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
 
-  await page.getByRole("link", { name: "勤務実績" }).click();
+  await page.getByRole("link", { name: "勤務実績", exact: true }).click();
   await expect(page).toHaveURL(/\/attendance\/me$/);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await expect(page.getByRole("heading", { level: 1, name: "勤務実績" })).toBeVisible();
@@ -1222,7 +1238,11 @@ test("employee overtime request, HR review, notification, and difference work at
     headingLevels.every((level, index) => index === 0 || level <= headingLevels[index - 1] + 1),
   ).toBe(true);
   const previewButton = page.getByRole("button", { name: "勤務予定と申請分数を確認" });
-  await previewButton.focus();
+  // Wait until the button really holds focus, so Enter is not typed into the reason field.
+  await expect(async () => {
+    await previewButton.focus();
+    await expect(previewButton).toBeFocused({ timeout: 500 });
+  }).toPass();
   await page.keyboard.press("Enter");
   const requestDialog = page.getByRole("alertdialog", { name: "申請内容を確認" });
   await expect(requestDialog.getByText("60分")).toBeVisible();
@@ -1264,6 +1284,35 @@ test("employee overtime request, HR review, notification, and difference work at
   for (const item of summaryStates.filter((entry) => entry.state !== "info")) {
     expect(item.state).toBe(item.value.startsWith("0") ? "quiet" : "attention");
   }
+  await expect(page.getByText("確認が必要な項目と、次に進める月次業務をまとめます。")).toHaveCount(
+    1,
+  );
+  // Each action needing attention is one whole-row link, large enough to tap.
+  await page.route("**/api/action-items?summary=true", (route) =>
+    route.fulfill({
+      json: {
+        allTotal: 2,
+        checkedAt: new Date().toISOString(),
+        counts: { open_punch: 2, overdue_approval: 0, returned_request: 0, unresolved_day: 0 },
+        departments: [],
+        employees: [],
+        items: [],
+        page: 1,
+        pageSize: 50,
+        timezone: "Asia/Tokyo",
+        total: 2,
+      },
+    }),
+  );
+  await page.reload();
+  const actionRow = page.locator(".action-summary__row").first();
+  await expect(actionRow).toBeVisible();
+  await expect(actionRow).toContainText("2件");
+  await expect(actionRow).toHaveAttribute("href", /^\/action-items\?kind=/);
+  expect((await actionRow.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await page.unroute("**/api/action-items?summary=true");
+  await page.reload();
+  await expect(page.locator(".action-summary__status")).toBeVisible();
   await page.setViewportSize({ height: 720, width: 320 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,

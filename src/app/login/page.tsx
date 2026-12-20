@@ -37,7 +37,7 @@ export default function LoginPage() {
   return (
     <AuthShell
       description="組織のアカウントでログインしてください。"
-      eyebrow="WELCOME BACK"
+      eyebrow="ログイン"
       title="おかえりなさい"
     >
       <form className="auth-form" onSubmit={submit}>

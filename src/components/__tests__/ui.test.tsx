@@ -11,6 +11,7 @@ import {
   ListHeader,
   PageHeader,
   Pagination,
+  ScreenPurposeProvider,
   StatePanel,
   SubjectContext,
   Table,
@@ -39,6 +40,28 @@ describe("business UI primitives", () => {
     expect(html).toContain("2026年7月");
     expect(html).toContain("設定中");
     expect(html).toContain("使い方");
+  });
+
+  it("shows the screen purpose once under the heading when the page gives no description", () => {
+    const html = renderToStaticMarkup(
+      <ScreenPurposeProvider purpose="給与連携の設定を編集します。">
+        <PageHeader title="プロファイル編集" />
+      </ScreenPurposeProvider>,
+    );
+
+    expect(html).toContain("<h1>プロファイル編集</h1><p>給与連携の設定を編集します。</p>");
+    expect(html.split("給与連携の設定を編集します。")).toHaveLength(2);
+  });
+
+  it("prefers the page's own description over the screen purpose", () => {
+    const html = renderToStaticMarkup(
+      <ScreenPurposeProvider purpose="現在の勤怠状況を確認し、必要な対応へ進みます。">
+        <PageHeader title="今日の状況">確認が必要な項目をまとめます。</PageHeader>
+      </ScreenPurposeProvider>,
+    );
+
+    expect(html).toContain("確認が必要な項目をまとめます。");
+    expect(html).not.toContain("現在の勤怠状況を確認し");
   });
 
   it("associates guidance, units, and errors with one input", () => {

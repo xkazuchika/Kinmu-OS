@@ -9,7 +9,15 @@ import type {
   SelectHTMLAttributes,
   TextareaHTMLAttributes,
 } from "react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { useCurrentUserId } from "@/components/organization-timezone";
 import { tabIndexForKey } from "@/lib/view-tabs";
@@ -21,6 +29,18 @@ import {
 
 function classes(...values: Array<string | undefined>) {
   return values.filter(Boolean).join(" ");
+}
+
+const ScreenPurposeContext = createContext<string | undefined>(undefined);
+
+export function ScreenPurposeProvider({
+  children,
+  purpose,
+}: {
+  children: ReactNode;
+  purpose?: string;
+}) {
+  return <ScreenPurposeContext.Provider value={purpose}>{children}</ScreenPurposeContext.Provider>;
 }
 
 export type FieldSize = "full" | "long" | "medium" | "short";
@@ -109,12 +129,14 @@ export function PageHeader({
   status?: ReactNode;
   title: string;
 }) {
+  const screenPurpose = useContext(ScreenPurposeContext);
+  const description = children ?? screenPurpose;
   return (
     <header className="ui-page-header">
       <div className="ui-page-header__main">
         <div className="ui-page-header__copy">
           <h1>{title}</h1>
-          {children ? <p>{children}</p> : null}
+          {description ? <p>{description}</p> : null}
         </div>
         {actions ? <div className="ui-page-header__actions">{actions}</div> : null}
       </div>

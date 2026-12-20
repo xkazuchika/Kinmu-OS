@@ -2,12 +2,13 @@ import { cookies } from "next/headers";
 import { and, count, eq, inArray } from "drizzle-orm";
 
 import { AppShell } from "@/components/app-shell";
-import { EmployeeHome } from "@/components/home/employee-home";
+import { EmployeeHome, type EmployeeMonth } from "@/components/home/employee-home";
 import { ManagementHome } from "@/components/home/management-home";
 import { PublicLanding } from "@/components/home/public-landing";
 import { shellSessionForToken, SESSION_COOKIE_NAME } from "@/lib/auth";
-import { getAttendanceState, type PunchType } from "@/lib/attendance";
+import { getAttendanceState, getMonthlyAttendance, type PunchType } from "@/lib/attendance";
 import { formatDate } from "@/lib/date-format";
+import { workDateFor } from "@/lib/time";
 import { getDatabase } from "@/lib/db/client";
 import {
   approvalCases,
@@ -47,9 +48,43 @@ export default async function HomePage() {
       )
       .limit(1);
     const dateLabel = formatDate(new Date(), actor.organizationTimezone);
-    let attendance = { actions: ["clock_in"] as PunchType[], stateLabel: "未出勤", workDate: "" };
+    let attendance: {
+      actions: PunchType[];
+      events: Array<{ occurredAt: string; type: PunchType }>;
+      stateLabel: string;
+      workDate: string;
+    } = { actions: ["clock_in"], events: [], stateLabel: "未出勤", workDate: "" };
+    let month: EmployeeMonth | undefined;
     try {
-      attendance = await getAttendanceState(database, actor);
+      const state = await getAttendanceState(database, actor);
+      attendance = {
+        actions: state.actions,
+        events: state.events.map((event) => ({
+          occurredAt: event.occurredAt.toISOString(),
+          type: event.type,
+        })),
+        stateLabel: state.stateLabel,
+        workDate: state.workDate,
+      };
+      const today = workDateFor(new Date(), actor.organizationTimezone);
+      const monthly = await getMonthlyAttendance(database, actor, today.slice(0, 7));
+      month = {
+        recentDays: monthly.days
+          .filter((day) => day.events.length > 0 || day.workedMinutes !== null)
+          .sort((left, right) => right.workDate.localeCompare(left.workDate))
+          .slice(0, 5)
+          .map((day) => ({
+            clockInAt: day.events.find((event) => event.type === "clock_in")?.occurredAt,
+            clockOutAt: day.events.filter((event) => event.type === "clock_out").at(-1)?.occurredAt,
+            // Today's shift is still running; only an earlier day without clock-out is an exception.
+            open: day.operationalStatus === "open_punch" && day.workDate < today,
+            overtimeMinutes: day.overtimeMinutes,
+            workDate: day.workDate,
+            workedMinutes: day.workedMinutes,
+          })),
+        timezone: monthly.timezone,
+        totals: monthly.totals,
+      };
     } catch {
       // The employee record can be linked later by a labor administrator.
     }
@@ -107,6 +142,7 @@ export default async function HomePage() {
         }}
         attendance={attendance}
         dateLabel={dateLabel}
+        month={month}
       />
     );
   }

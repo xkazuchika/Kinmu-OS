@@ -52,7 +52,7 @@ export function AuthShell({
           </ul>
         </div>
 
-        <p className="auth-story__footer">Open source · Self-hosted</p>
+        <p className="auth-story__footer">オープンソースのセルフホスト型ソフトです。</p>
       </section>
 
       <section className="auth-content">
@@ -72,7 +72,7 @@ export function AuthShell({
           {children}
         </div>
 
-        <p className="auth-content__footer">Your workplace data, under your control.</p>
+        <p className="auth-content__footer">勤怠のデータは自社のサーバーに保管されます。</p>
       </section>
     </main>
   );

@@ -10,6 +10,47 @@ import {
 import { Table } from "@/components/ui";
 import { formatDayOfMonth } from "@/lib/date-format";
 
+type Tone = "danger" | "neutral" | "warning";
+
+const statusTones: Record<Attendance["operationalStatus"], Tone> = {
+  absence: "neutral",
+  conflict: "danger",
+  leave_full: "neutral",
+  leave_half_worked: "neutral",
+  non_workday: "neutral",
+  open_punch: "danger",
+  unresolved: "danger",
+  worked: "neutral",
+};
+
+const reconciliationTones: Record<keyof typeof reconciliationLabels, Tone> = {
+  exceeded_request: "danger",
+  no_actual: "danger",
+  unapproved_actual: "danger",
+  under_request: "neutral",
+  within_request: "neutral",
+};
+
+function StatusMark({ children, tone }: { children: string; tone: Tone }) {
+  return (
+    <span className="status-mark" data-tone={tone}>
+      {children}
+    </span>
+  );
+}
+
+/** Durations print like a time recorder; a missing duration on an exception day is shown in red. */
+function LedgerTime({ missing, value }: { missing?: boolean; value: number | null }) {
+  if (value === null && missing)
+    return (
+      <span className="ledger-time ledger-time--missing">
+        <span aria-hidden="true">--:--</span>
+        <span className="sr-only">未記録</span>
+      </span>
+    );
+  return <span className="ledger-time">{minutes(value)}</span>;
+}
+
 export function AttendanceTable({ days }: { days: readonly Attendance[] }) {
   return (
     <Table label="勤怠一覧" responsive>
@@ -21,9 +62,9 @@ export function AttendanceTable({ days }: { days: readonly Attendance[] }) {
           <th>状態</th>
           <th>勤務予定の根拠</th>
           <th>休暇・欠勤</th>
-          <th>実労働</th>
-          <th>所定</th>
-          <th>残業</th>
+          <th className="ledger-number">実労働</th>
+          <th className="ledger-number">所定</th>
+          <th className="ledger-number">残業</th>
           <th>残業申請</th>
           <th>実績差異</th>
           <th>確認</th>
@@ -35,7 +76,11 @@ export function AttendanceTable({ days }: { days: readonly Attendance[] }) {
             <td data-label="勤務日">{formatDayOfMonth(day.workDate)}</td>
             <td data-label="従業員">{day.displayName}</td>
             <td data-label="部署">{day.departmentName}</td>
-            <td data-label="状態">{operationalStatusLabels[day.operationalStatus]}</td>
+            <td data-label="状態">
+              <StatusMark tone={statusTones[day.operationalStatus]}>
+                {operationalStatusLabels[day.operationalStatus]}
+              </StatusMark>
+            </td>
             <td data-label="勤務予定の根拠">{day.calendarLabel}</td>
             <td data-label="休暇・欠勤">
               {day.leaveTypeName
@@ -44,15 +89,32 @@ export function AttendanceTable({ days }: { days: readonly Attendance[] }) {
                   ? `欠勤：${day.absenceReason}`
                   : "—"}
             </td>
-            <td data-label="実労働">{minutes(day.workedMinutes)}</td>
-            <td data-label="所定">{minutes(day.scheduledMinutes)}</td>
-            <td data-label="残業">{minutes(day.overtimeMinutes)}</td>
+            <td className="ledger-number" data-label="実労働">
+              <LedgerTime
+                missing={
+                  day.operationalStatus === "open_punch" || day.operationalStatus === "unresolved"
+                }
+                value={day.workedMinutes}
+              />
+            </td>
+            <td className="ledger-number" data-label="所定">
+              <LedgerTime value={day.scheduledMinutes} />
+            </td>
+            <td className="ledger-number" data-label="残業">
+              <LedgerTime value={day.overtimeMinutes} />
+            </td>
             <td data-label="残業申請">
-              {day.overtimeApplicationIds.length
-                ? day.overtimeApplicationStatuses
+              {day.overtimeApplicationIds.length ? (
+                <StatusMark
+                  tone={day.overtimeApplicationStatuses.includes("pending") ? "warning" : "neutral"}
+                >
+                  {day.overtimeApplicationStatuses
                     .map((requestStatus) => requestStatusLabels[requestStatus])
-                    .join("、")
-                : "—"}
+                    .join("、")}
+                </StatusMark>
+              ) : (
+                "—"
+              )}
               {day.overtimeRequestedMinutes !== null ? (
                 <>
                   <br />
@@ -61,9 +123,13 @@ export function AttendanceTable({ days }: { days: readonly Attendance[] }) {
               ) : null}
             </td>
             <td data-label="実績差異">
-              {day.overtimeReconciliationStatus
-                ? reconciliationLabels[day.overtimeReconciliationStatus]
-                : "—"}
+              {day.overtimeReconciliationStatus ? (
+                <StatusMark tone={reconciliationTones[day.overtimeReconciliationStatus]}>
+                  {reconciliationLabels[day.overtimeReconciliationStatus]}
+                </StatusMark>
+              ) : (
+                "—"
+              )}
               {day.overtimeDifferenceMinutes !== null ? (
                 <>
                   <br />
@@ -76,14 +142,27 @@ export function AttendanceTable({ days }: { days: readonly Attendance[] }) {
             </td>
             <td data-label="確認">
               {day.overtimeApplicationIds.length ? (
-                <Link href={`/overtime/reviews?requestId=${day.overtimeApplicationIds[0]}`}>
+                <Link
+                  className="ui-button ui-button--secondary ledger-action"
+                  href={`/overtime/reviews?requestId=${day.overtimeApplicationIds[0]}`}
+                >
                   残業申請を確認
                 </Link>
               ) : day.operationalStatus === "unresolved" ||
                 day.operationalStatus === "open_punch" ? (
-                <Link href="/attendance/corrections">勤怠申請を確認</Link>
+                <Link
+                  className="ui-button ui-button--secondary ledger-action"
+                  href="/attendance/corrections"
+                >
+                  勤怠申請を確認
+                </Link>
               ) : day.operationalStatus === "conflict" ? (
-                <Link href="/leave/reviews">休暇審査を確認</Link>
+                <Link
+                  className="ui-button ui-button--secondary ledger-action"
+                  href="/leave/reviews"
+                >
+                  休暇審査を確認
+                </Link>
               ) : (
                 "—"
               )}

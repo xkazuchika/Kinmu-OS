@@ -34,7 +34,7 @@ import {
 } from "@/components/icons";
 import { LogoutButton } from "@/components/logout-button";
 import { NavigationTree } from "@/components/navigation-tree";
-import { Navigation } from "@/components/ui";
+import { Navigation, ScreenPurposeProvider } from "@/components/ui";
 import type { SessionActor } from "@/lib/authorization";
 import type { GuideRole } from "@/lib/user-guide";
 import { navigationForRole, screenForPath, type NavigationIconKey } from "@/lib/screen-catalog";
@@ -249,7 +249,6 @@ function AppShellLayout({ actor, children }: { actor: ShellActor; children: Reac
                 ) : null}
                 <span aria-current="page">{activeScreen.title}</span>
               </nav>
-              <p>{activeScreen.purpose}</p>
             </div>
             {guideHref ? (
               <Link className="app-context-help" href={guideHref}>
@@ -266,7 +265,7 @@ function AppShellLayout({ actor, children }: { actor: ShellActor; children: Reac
             </Link>
           </p>
         ) : null}
-        {children}
+        <ScreenPurposeProvider purpose={activeScreen?.purpose}>{children}</ScreenPurposeProvider>
       </div>
       <Navigation label="モバイルメニュー">
         <ul className="app-bottom-nav">

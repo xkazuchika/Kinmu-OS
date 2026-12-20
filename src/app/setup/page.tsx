@@ -39,7 +39,7 @@ export default function SetupPage() {
   return (
     <AuthShell
       description="最初の組織と、管理を始める所有者アカウントを登録します。"
-      eyebrow="INITIAL SETUP"
+      eyebrow="初期設定"
       title="Kinmu-OSをセットアップ"
     >
       {setupUrl ? (

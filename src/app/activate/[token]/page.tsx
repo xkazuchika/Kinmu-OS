@@ -39,7 +39,7 @@ export default function ActivatePage({ params }: { params: Promise<{ token: stri
   return (
     <AuthShell
       description="招待されたアカウントを有効にするため、ログイン用のパスワードを登録します。"
-      eyebrow="ACCOUNT ACTIVATION"
+      eyebrow="アカウントの有効化"
       title="パスワードを設定"
     >
       <form className="auth-form" onSubmit={submit}>

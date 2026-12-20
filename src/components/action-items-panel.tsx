@@ -2,9 +2,66 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { actionKinds, actionLabels, type ActionPage } from "@/lib/action-item-types";
+import {
+  actionKinds,
+  actionLabels,
+  type ActionKind,
+  type ActionPage,
+} from "@/lib/action-item-types";
 import { Button, Field, FilterBar, PageHeader, SelectField, StatePanel } from "@/components/ui";
 import { formatDateTime, formatWorkDate } from "@/lib/date-format";
+
+const actionSummaryDescriptions: Record<ActionKind, string> = {
+  overdue_approval: "承認期限を過ぎた申請があります。",
+  returned_request: "差し戻された申請の再提出を待っています。",
+  open_punch: "退勤が記録されていない勤務日があります。",
+  unresolved_day: "勤務予定と実績が合わない日です。月次締めの前に解消します。",
+};
+
+const actionSummaryTones: Record<ActionKind, "danger" | "warning"> = {
+  overdue_approval: "danger",
+  returned_request: "warning",
+  open_punch: "danger",
+  unresolved_day: "danger",
+};
+
+export function ActionSummaryList({ counts }: { counts: Record<ActionKind, number> }) {
+  const open = actionKinds.filter((kind) => counts[kind] > 0);
+  const clear = actionKinds.filter((kind) => counts[kind] === 0);
+  if (open.length === 0)
+    return <p className="action-summary__clear">対応が必要なことはありません。</p>;
+  return (
+    <>
+      <ul className="action-summary">
+        {open.map((kind) => (
+          <li key={kind}>
+            <Link
+              className="action-summary__row"
+              data-tone={actionSummaryTones[kind]}
+              href={`/action-items?kind=${kind}`}
+            >
+              <span className="action-summary__count">{counts[kind]}件</span>
+              <span className="action-summary__text">
+                <span className="action-summary__label">{actionLabels[kind]}</span>
+                <span className="action-summary__description">
+                  {actionSummaryDescriptions[kind]}
+                </span>
+              </span>
+              <span aria-hidden="true" className="action-summary__action">
+                確認する
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {clear.length ? (
+        <p className="action-summary__quiet">
+          {clear.map((kind) => actionLabels[kind]).join("、")}は0件です。
+        </p>
+      ) : null}
+    </>
+  );
+}
 
 export function ActionItemsPanel({ summary = false }: { summary?: boolean }) {
   const [data, setData] = useState<ActionPage>();
@@ -75,7 +132,11 @@ export function ActionItemsPanel({ summary = false }: { summary?: boolean }) {
   const destination = (href: string) =>
     `${href}${href.includes("?") ? "&" : "?"}returnTo=${encodeURIComponent(returnTo)}`;
   return (
-    <section className="feature-section action-center" aria-label="要対応" aria-busy={loading}>
+    <section
+      className={`feature-section action-center${summary ? " action-center--summary" : ""}`}
+      aria-label="要対応"
+      aria-busy={loading}
+    >
       {summary ? (
         <div className="section-heading">
           <h2>要対応</h2>
@@ -97,20 +158,24 @@ export function ActionItemsPanel({ summary = false }: { summary?: boolean }) {
         </StatePanel>
       ) : data ? (
         <>
-          <p role="status">
+          <p className={summary ? "action-summary__status" : undefined} role="status">
             {summary ? `要対応 ${data.total}件` : `${data.total}件中 ${data.items.length}件を表示`}
             。{data.timezone}を基準に確認しています。
           </p>
-          <dl className="action-counts">
-            {actionKinds.map((kind) => (
-              <div key={kind}>
-                <dt>
-                  <Link href={`/action-items?kind=${kind}`}>{actionLabels[kind]}</Link>
-                </dt>
-                <dd>{data.counts[kind]}件</dd>
-              </div>
-            ))}
-          </dl>
+          {summary ? (
+            <ActionSummaryList counts={data.counts} />
+          ) : (
+            <dl className="action-counts">
+              {actionKinds.map((kind) => (
+                <div data-state={data.counts[kind] > 0 ? "attention" : "quiet"} key={kind}>
+                  <dt>
+                    <Link href={`/action-items?kind=${kind}`}>{actionLabels[kind]}</Link>
+                  </dt>
+                  <dd>{data.counts[kind]}件</dd>
+                </div>
+              ))}
+            </dl>
+          )}
           {!summary ? (
             <>
               <form onSubmit={filter} key={query}>

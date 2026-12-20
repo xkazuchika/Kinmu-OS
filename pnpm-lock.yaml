@@ -26,6 +26,12 @@ importers:
 
   .:
     dependencies:
+      '@fontsource/biz-udgothic':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource/biz-udpgothic':
+        specifier: 5.3.1
+        version: 5.3.1
       '@node-rs/argon2':
         specifier: 2.2.2
         version: 2.2.2
@@ -370,6 +376,12 @@ packages:
   '@eslint/plugin-kit@0.4.1':
     resolution: {integrity: sha512-43/qtrDUokr7LJqoF2c3+RInu/t4zfrpYdoSDfYyhg52rwLV6TnOvdG4fXm7IkSB3wErkcmJS9iEhjVtOSEjjA==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+
+  '@fontsource/biz-udgothic@5.3.1':
+    resolution: {integrity: sha512-3pLI6va8/kg+PSnA3EtR9u9RnGCA7ZF1+3SAc/NOrBKPcyeywwsIwxIPisT28jwK2CewRaVDllpCkkIrWrYutA==}
+
+  '@fontsource/biz-udpgothic@5.3.1':
+    resolution: {integrity: sha512-Qfsd4rL0pluMdbNMf/hgdosMi+QNnuwMQNuH323oi7n6v6uqJenD6dZ9F6rfd9B8ak/e2h3ocNqrE6nAu4iUcA==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2954,6 +2966,10 @@ snapshots:
     dependencies:
       '@eslint/core': 0.17.0
       levn: 0.4.1
+
+  '@fontsource/biz-udgothic@5.3.1': {}
+
+  '@fontsource/biz-udpgothic@5.3.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:
