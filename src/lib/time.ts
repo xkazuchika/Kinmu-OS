@@ -140,6 +140,22 @@ export function workDateFor(instant: Date, timezone: OrganizationTimezone): Work
   return `${year}-${month}-${day}`;
 }
 
+/** The calendar date `days` after (or before, when negative) a work date. */
+export function addDays(workDate: string, days: number): WorkDate {
+  const date = new Date(`${workDate}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10) as WorkDate;
+}
+
+/** The half-open date range of a valid month (`YYYY-MM`): its first day and the next month's. */
+export function monthDateRange(month: string): { from: string; to: string } {
+  const [year, monthNumber] = month.split("-").map(Number);
+  return {
+    from: `${month}-01`,
+    to: new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 10),
+  };
+}
+
 /** The calendar date it is now in the organization, never the server's or browser's date. */
 export function currentWorkDate(timezone: OrganizationTimezone, instant = new Date()): WorkDate {
   return workDateFor(instant, timezone);

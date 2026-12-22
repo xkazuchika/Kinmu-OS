@@ -14,6 +14,7 @@ import {
   Toast,
 } from "@/components/ui";
 import { formatWorkDate } from "@/lib/date-format";
+import { readJson } from "@/lib/read-json";
 
 type Employee = { displayName: string; employeeNumber: string; id: string };
 type Pattern = {
@@ -60,10 +61,6 @@ const week = [
   ["sundayWorkday", "日"],
 ] as const;
 
-async function json(response: Response) {
-  return (await response.json()) as Record<string, unknown>;
-}
-
 export default function WorkCalendarPage() {
   const [patterns, setPatterns] = useState<Pattern[]>([]);
   const [exceptions, setExceptions] = useState<CalendarException[]>([]);
@@ -86,8 +83,8 @@ export default function WorkCalendarPage() {
       fetch("/api/calendar"),
       fetch("/api/employees?status=all"),
     ]);
-    const calendarPayload = await json(calendarResponse);
-    const employeePayload = await json(employeeResponse);
+    const calendarPayload = await readJson(calendarResponse);
+    const employeePayload = await readJson(employeeResponse);
     if (!calendarResponse.ok) {
       setError(String(calendarPayload.error ?? "勤務カレンダーを取得できませんでした。"));
       return;
@@ -111,7 +108,7 @@ export default function WorkCalendarPage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const payload = await json(response);
+    const payload = await readJson(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(String(payload.error ?? "勤務カレンダーを更新できませんでした。"));
@@ -192,7 +189,7 @@ export default function WorkCalendarPage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const payload = await json(response);
+    const payload = await readJson(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(String(payload.error ?? "会社休日CSVを処理できませんでした。"));

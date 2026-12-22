@@ -23,6 +23,7 @@ import {
   timeInputValue,
 } from "@/lib/date-format";
 import { punchEntriesToInstants } from "@/lib/punch-time-input";
+import { approvalRequestTypeLabels, ownRequestStatusLabels } from "@/lib/display-labels";
 
 type RequestType = "attendance_correction" | "holiday_work" | "leave" | "overtime";
 type RequestStatus = "approved" | "cancelled" | "pending" | "rejected" | "returned";
@@ -73,19 +74,6 @@ type EditableEntry = {
   type: string;
 };
 
-const requestTypeLabels = {
-  attendance_correction: "勤怠修正",
-  holiday_work: "休日出勤",
-  leave: "休暇",
-  overtime: "残業",
-} as const;
-const statusLabels = {
-  approved: "承認済み",
-  cancelled: "取消済み",
-  pending: "審査待ち",
-  rejected: "却下",
-  returned: "差し戻し・修正待ち",
-} as const;
 function RevisionSummary({
   previous,
   requestType,
@@ -255,8 +243,8 @@ export default function OwnRequestDetailPage() {
             申請履歴へ戻る
           </Link>
         }
-        status={statusLabels[detail.case.status]}
-        title={`${requestTypeLabels[detail.case.requestType]}申請`}
+        status={ownRequestStatusLabels[detail.case.status]}
+        title={`${approvalRequestTypeLabels[detail.case.requestType]}申請`}
       >
         対象日 {formatWorkDate(detail.case.targetDate)}・第{detail.case.currentRevision}版
       </PageHeader>

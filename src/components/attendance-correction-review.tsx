@@ -15,7 +15,7 @@ import {
 } from "@/components/ui";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatTime, formatWorkDate } from "@/lib/date-format";
-import { punchTypeLabels } from "@/lib/display-labels";
+import { correctionStatusLabels, punchTypeLabels } from "@/lib/display-labels";
 
 type Status = "approved" | "cancelled" | "pending" | "rejected" | "returned";
 type RequestRow = {
@@ -43,13 +43,6 @@ type Detail = {
 };
 type Employee = { displayName: string; id: string };
 
-const statusLabels: Record<Status, string> = {
-  approved: "承認済み",
-  cancelled: "取消済み",
-  pending: "審査待ち",
-  rejected: "却下",
-  returned: "差し戻し",
-};
 function eventText(entry: Entry, timezone: string, workDate: string) {
   return `${punchTypeLabels[entry.type]} ${formatTime(entry.occurredAt, timezone, workDate)}`;
 }
@@ -208,7 +201,7 @@ export function AttendanceCorrectionReview({
             value={filterStatus}
           >
             <option value="">すべて</option>
-            {Object.entries(statusLabels).map(([value, label]) => (
+            {Object.entries(correctionStatusLabels).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
@@ -250,7 +243,7 @@ export function AttendanceCorrectionReview({
                       <time dateTime={request.workDate}>{formatWorkDate(request.workDate)}</time>
                     </span>
                     <span className={`status-pill status-pill--${request.status}`}>
-                      {statusLabels[request.status]}
+                      {correctionStatusLabels[request.status]}
                     </span>
                     <small>{request.reason}</small>
                   </button>
@@ -277,7 +270,7 @@ export function AttendanceCorrectionReview({
                   <strong>{formatWorkDate(detail.request.workDate)}</strong>
                 </div>
                 <span className={`status-pill status-pill--${detail.request.status}`}>
-                  {statusLabels[detail.request.status]}
+                  {correctionStatusLabels[detail.request.status]}
                 </span>
               </header>
               <div className="review-reason">

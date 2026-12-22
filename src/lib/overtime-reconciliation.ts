@@ -3,6 +3,7 @@ import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
 import type { OperationalAttendanceDay } from "@/lib/attendance-operations";
 import type { AppDatabase } from "@/lib/db/client";
 import { overtimeRequestPolicies, overtimeWorkRequests } from "@/lib/db/schema";
+import { monthDateRange } from "@/lib/time";
 
 export type OvertimeReconciliationStatus =
   "exceeded_request" | "no_actual" | "unapproved_actual" | "under_request" | "within_request";
@@ -20,11 +21,7 @@ export type OvertimeReconciliation = Readonly<{
 
 function monthRange(month: string) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error("Invalid month");
-  const [year, monthNumber] = month.split("-").map(Number);
-  return {
-    from: `${month}-01`,
-    to: new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 10),
-  };
+  return monthDateRange(month);
 }
 
 export function reconcileOvertimeMinutes(

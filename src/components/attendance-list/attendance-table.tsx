@@ -1,14 +1,14 @@
 import Link from "next/link";
 
-import {
-  minutes,
-  operationalStatusLabels,
-  reconciliationLabels,
-  requestStatusLabels,
-  type Attendance,
-} from "@/components/attendance-list/types";
+import { minutes, type Attendance } from "@/components/attendance-list/types";
 import { Table } from "@/components/ui";
 import { formatDayOfMonth } from "@/lib/date-format";
+import {
+  attendanceStatusLabels,
+  formatLeaveUnits,
+  overtimeReconciliationLabels,
+  requestStatusLabels,
+} from "@/lib/display-labels";
 
 type Tone = "danger" | "neutral" | "warning";
 
@@ -23,7 +23,7 @@ const statusTones: Record<Attendance["operationalStatus"], Tone> = {
   worked: "neutral",
 };
 
-const reconciliationTones: Record<keyof typeof reconciliationLabels, Tone> = {
+const reconciliationTones: Record<keyof typeof overtimeReconciliationLabels, Tone> = {
   exceeded_request: "danger",
   no_actual: "danger",
   unapproved_actual: "danger",
@@ -78,13 +78,13 @@ export function AttendanceTable({ days }: { days: readonly Attendance[] }) {
             <td data-label="部署">{day.departmentName}</td>
             <td data-label="状態">
               <StatusMark tone={statusTones[day.operationalStatus]}>
-                {operationalStatusLabels[day.operationalStatus]}
+                {attendanceStatusLabels[day.operationalStatus]}
               </StatusMark>
             </td>
             <td data-label="勤務予定の根拠">{day.calendarLabel}</td>
             <td data-label="休暇・欠勤">
               {day.leaveTypeName
-                ? `${day.leaveTypeName} ${(day.leaveUnits ?? 0) / 2}日（${minutes(day.leaveScheduledMinutes)}）`
+                ? `${day.leaveTypeName} ${formatLeaveUnits(day.leaveUnits ?? 0)}（${minutes(day.leaveScheduledMinutes)}）`
                 : day.absenceReason
                   ? `欠勤：${day.absenceReason}`
                   : "—"}
@@ -125,7 +125,7 @@ export function AttendanceTable({ days }: { days: readonly Attendance[] }) {
             <td data-label="実績差異">
               {day.overtimeReconciliationStatus ? (
                 <StatusMark tone={reconciliationTones[day.overtimeReconciliationStatus]}>
-                  {reconciliationLabels[day.overtimeReconciliationStatus]}
+                  {overtimeReconciliationLabels[day.overtimeReconciliationStatus]}
                 </StatusMark>
               ) : (
                 "—"

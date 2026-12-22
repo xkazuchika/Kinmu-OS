@@ -21,11 +21,12 @@ import {
 } from "@/lib/db/schema";
 import { effectiveOvertimePolicy } from "@/lib/overtime-policies";
 import {
+  addDays,
   minutesBetween,
   organizationLocalDateTimeToInstant,
   TimeValidationError,
-  workDateFor,
   type WorkDate,
+  workDateFor,
 } from "@/lib/time";
 import { resolveWorkSchedule, validateWorkDate } from "@/lib/work-calendar";
 
@@ -64,12 +65,7 @@ function validateLocalTime(value: string, label: string) {
   return value;
 }
 
-function nextDate(value: string) {
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return new Date(date.getTime() + 86_400_000).toISOString().slice(0, 10) as WorkDate;
-}
-
-export function localDateTimeToInstant(
+export function overtimeTimeToInstant(
   timezone: string,
   workDate: string,
   localTime: string,
@@ -110,14 +106,9 @@ export function plannedOvertimeRange(
   if (!Number.isInteger(input.plannedBreakMinutes) || input.plannedBreakMinutes < 0) {
     throw new OvertimeRequestValidationError("予定休憩を0分以上の整数で入力してください。");
   }
-  const endDate = endTime <= startTime ? nextDate(workDate) : workDate;
-  const plannedStartAt = localDateTimeToInstant(
-    input.timezone,
-    workDate,
-    startTime,
-    "予定開始日時",
-  );
-  const plannedEndAt = localDateTimeToInstant(input.timezone, endDate, endTime, "予定終了日時");
+  const endDate = endTime <= startTime ? addDays(workDate, 1) : workDate;
+  const plannedStartAt = overtimeTimeToInstant(input.timezone, workDate, startTime, "予定開始日時");
+  const plannedEndAt = overtimeTimeToInstant(input.timezone, endDate, endTime, "予定終了日時");
   const elapsedMinutes = minutesBetween(plannedStartAt, plannedEndAt);
   if (elapsedMinutes <= 0 || elapsedMinutes > 1_440) {
     throw new OvertimeRequestValidationError("申請時間は24時間以内で入力してください。");
@@ -242,15 +233,15 @@ async function buildOvertimePreview(
     );
   }
   if (kind === "overtime" && schedule.scheduledStartTime && schedule.scheduledEndTime) {
-    const scheduledStartAt = localDateTimeToInstant(
+    const scheduledStartAt = overtimeTimeToInstant(
       organization.timezone,
       workDate,
       schedule.scheduledStartTime.slice(0, 5),
       "所定開始日時",
     );
     const scheduleEndDate =
-      schedule.scheduledEndTime <= schedule.scheduledStartTime ? nextDate(workDate) : workDate;
-    const scheduledEndAt = localDateTimeToInstant(
+      schedule.scheduledEndTime <= schedule.scheduledStartTime ? addDays(workDate, 1) : workDate;
+    const scheduledEndAt = overtimeTimeToInstant(
       organization.timezone,
       scheduleEndDate,
       schedule.scheduledEndTime.slice(0, 5),

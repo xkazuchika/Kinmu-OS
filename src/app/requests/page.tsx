@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Button, PageHeader, StatePanel, Table, TaskContext, Toast } from "@/components/ui";
 import { formatWorkDate } from "@/lib/date-format";
+import { approvalRequestTypeLabels, ownRequestStatusLabels } from "@/lib/display-labels";
 
 type RequestCase = {
   createdAt: string;
@@ -16,20 +17,6 @@ type RequestCase = {
   submittedOnBehalf: boolean;
   targetDate: string;
 };
-
-const requestTypeLabels = {
-  attendance_correction: "勤怠修正",
-  holiday_work: "休日出勤",
-  leave: "休暇",
-  overtime: "残業",
-} as const;
-const statusLabels = {
-  approved: "承認済み",
-  cancelled: "取消済み",
-  pending: "審査待ち",
-  rejected: "却下",
-  returned: "差し戻し・修正待ち",
-} as const;
 
 export default function OwnRequestsPage() {
   const [items, setItems] = useState<RequestCase[]>([]);
@@ -113,14 +100,14 @@ export default function OwnRequestsPage() {
               {items.map((item) => (
                 <tr key={item.id}>
                   <td data-label="申請">
-                    <strong>{requestTypeLabels[item.requestType]}</strong>
+                    <strong>{approvalRequestTypeLabels[item.requestType]}</strong>
                     {item.submittedOnBehalf ? (
                       <span className="approval-flag">管理者による代理作成</span>
                     ) : null}
                   </td>
                   <td data-label="対象日">{formatWorkDate(item.targetDate)}</td>
                   <td data-label="状態">
-                    {statusLabels[item.status]}
+                    {ownRequestStatusLabels[item.status]}
                     {item.status === "returned" && item.reviewComment ? (
                       <small>修正が必要です</small>
                     ) : null}

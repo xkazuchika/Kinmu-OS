@@ -8,12 +8,9 @@ import { Button, ConfirmDialog, EmptyState, PageHeader, Toast } from "@/componen
 import type { PayrollProfile } from "@/lib/payroll-ui-types";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDate } from "@/lib/date-format";
+import { readJson } from "@/lib/read-json";
 
 const statusLabel = { archived: "アーカイブ", draft: "ドラフト", published: "公開済み" } as const;
-
-async function responsePayload(response: Response) {
-  return (await response.json()) as Record<string, unknown>;
-}
 
 export default function PayrollProfilesPage() {
   const timezone = useOrganizationTimezone();
@@ -51,7 +48,7 @@ export default function PayrollProfilesPage() {
       headers: { "content-type": "application/json" },
       method: "PATCH",
     });
-    const payload = await responsePayload(response);
+    const payload = await readJson(response);
     setSubmitting(false);
     if (!response.ok) setError(String(payload.error ?? "プロファイルを複製できませんでした。"));
     else {
@@ -68,7 +65,7 @@ export default function PayrollProfilesPage() {
       headers: { "content-type": "application/json" },
       method: "PATCH",
     });
-    const payload = await responsePayload(response);
+    const payload = await readJson(response);
     setSubmitting(false);
     setArchiveTarget(undefined);
     if (!response.ok) setError(String(payload.error ?? "アーカイブできませんでした。"));
@@ -90,7 +87,7 @@ export default function PayrollProfilesPage() {
         headers: { "content-type": "application/json" },
         method: "POST",
       });
-      const preview = await responsePayload(previewResponse);
+      const preview = await readJson(previewResponse);
       if (!previewResponse.ok)
         throw new Error(String(preview.error ?? "設定を検査できませんでした。"));
       if (!window.confirm("検査に成功しました。新しいドラフトとして取り込みますか？")) return;
@@ -99,7 +96,7 @@ export default function PayrollProfilesPage() {
         headers: { "content-type": "application/json" },
         method: "POST",
       });
-      const commit = await responsePayload(commitResponse);
+      const commit = await readJson(commitResponse);
       if (!commitResponse.ok)
         throw new Error(String(commit.error ?? "設定を取り込めませんでした。"));
       setSuccess("設定JSONを新しいドラフトとして取り込みました。");

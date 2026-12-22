@@ -17,6 +17,8 @@ import {
 } from "@/components/ui";
 import { formatWorkDate } from "@/lib/date-format";
 import { currentWorkDate } from "@/lib/time";
+import { readJson } from "@/lib/read-json";
+import { formatLeaveUnits } from "@/lib/display-labels";
 
 type LeaveType = {
   active: boolean;
@@ -55,12 +57,6 @@ type CsvPreview = {
   summary: { employeeCount: number; rowCount: number; totalUnits: number };
 };
 
-const days = (units: number) => `${units / 2}日`;
-
-async function payload(response: Response) {
-  return (await response.json()) as Record<string, unknown>;
-}
-
 export default function LeaveManagementPage() {
   const today = currentWorkDate(useOrganizationTimezone());
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
@@ -83,9 +79,9 @@ export default function LeaveManagementPage() {
       fetch("/api/leave/ledger"),
     ]);
     const [typePayload, employeePayload, ledgerPayload] = await Promise.all([
-      payload(typeResponse),
-      payload(employeeResponse),
-      payload(ledgerResponse),
+      readJson(typeResponse),
+      readJson(employeeResponse),
+      readJson(ledgerResponse),
     ]);
     if (!typeResponse.ok || !ledgerResponse.ok) {
       setError(
@@ -112,7 +108,7 @@ export default function LeaveManagementPage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const result = await payload(response);
+    const result = await readJson(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(String(result.error ?? "休暇情報を更新できませんでした。"));
@@ -181,7 +177,7 @@ export default function LeaveManagementPage() {
     const response = await fetch(
       `/api/leave/ledger?scope=employee&employeeId=${encodeURIComponent(employeeId)}&asOf=${today}`,
     );
-    const result = await payload(response);
+    const result = await readJson(response);
     if (!response.ok) {
       setError(String(result.error ?? "休暇残高を取得できませんでした。"));
       return;
@@ -195,7 +191,7 @@ export default function LeaveManagementPage() {
       Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>,
     );
     const response = await fetch(`/api/leave/ledger?${parameters}`);
-    const result = await payload(response);
+    const result = await readJson(response);
     if (!response.ok) {
       setError(String(result.error ?? "休暇台帳を取得できませんでした。"));
       return;
@@ -211,7 +207,7 @@ export default function LeaveManagementPage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const result = await payload(response);
+    const result = await readJson(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(String(result.error ?? "休暇付与CSVを処理できませんでした。"));
@@ -400,9 +396,9 @@ export default function LeaveManagementPage() {
             {balances.map((balance) => (
               <div key={balance.leaveType.id}>
                 <dt>{balance.leaveType.name}</dt>
-                <dd>{days(balance.availableUnits)}</dd>
+                <dd>{formatLeaveUnits(balance.availableUnits)}</dd>
                 <small>
-                  審査待ち {days(balance.pendingUnits)}
+                  審査待ち {formatLeaveUnits(balance.pendingUnits)}
                   {balance.nextExpiry ? `・次回失効 ${balance.nextExpiry}` : ""}
                 </small>
               </div>
@@ -458,7 +454,7 @@ export default function LeaveManagementPage() {
           <div aria-live="polite" className="import-preview">
             <strong>
               {csvPreview.summary?.rowCount ?? 0}行・{csvPreview.summary?.employeeCount ?? 0}
-              名・合計{days(csvPreview.summary?.totalUnits ?? 0)}
+              名・合計{formatLeaveUnits(csvPreview.summary?.totalUnits ?? 0)}
             </strong>
             {csvPreview.errors?.length ? (
               <ul className="import-errors">
@@ -543,7 +539,7 @@ export default function LeaveManagementPage() {
                   <td>{row.kind}</td>
                   <td>
                     {row.units > 0 ? "+" : ""}
-                    {row.units}（{days(Math.abs(row.units))}）
+                    {row.units}（{formatLeaveUnits(Math.abs(row.units))}）
                   </td>
                   <td>{row.reason}</td>
                 </tr>

@@ -22,9 +22,14 @@ import {
 } from "@/components/ui";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDate, formatWorkDate } from "@/lib/date-format";
-import { leaveTransactionKindLabels } from "@/lib/display-labels";
+import {
+  formatLeaveUnits,
+  leaveTransactionKindLabels,
+  requestStatusLabels,
+} from "@/lib/display-labels";
 import { currentWorkDate } from "@/lib/time";
 import { viewFromSearch } from "@/lib/view-tabs";
+import { readJson } from "@/lib/read-json";
 
 const leaveViews = ["apply", "history"] as const;
 type LeaveView = (typeof leaveViews)[number];
@@ -80,18 +85,6 @@ type Draft = {
   unit: "full_day" | "half_day";
 };
 
-const statusLabels: Record<LeaveRequest["status"], string> = {
-  approved: "承認済み",
-  cancelled: "取消済み",
-  pending: "審査待ち",
-  rejected: "却下",
-};
-const days = (units: number) => `${units / 2}日`;
-
-async function responsePayload(response: Response) {
-  return (await response.json()) as Record<string, unknown>;
-}
-
 export default function MyLeavePage() {
   const timezone = useOrganizationTimezone();
   const today = currentWorkDate(timezone);
@@ -128,8 +121,8 @@ export default function MyLeavePage() {
       fetch(`/api/leave/ledger?asOf=${today}`),
     ]);
     const [typePayload, ledgerPayload] = await Promise.all([
-      responsePayload(typeResponse),
-      responsePayload(ledgerResponse),
+      readJson(typeResponse),
+      readJson(ledgerResponse),
     ]);
     if (!typeResponse.ok || !ledgerResponse.ok) {
       setError(
@@ -166,7 +159,7 @@ export default function MyLeavePage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const result = await responsePayload(response);
+    const result = await readJson(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(String(result.error ?? "休暇申請を確認できませんでした。"));
@@ -185,7 +178,7 @@ export default function MyLeavePage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const result = await responsePayload(response);
+    const result = await readJson(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(String(result.error ?? "休暇申請を送信できませんでした。"));
@@ -209,7 +202,7 @@ export default function MyLeavePage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const result = await responsePayload(response);
+    const result = await readJson(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(String(result.error ?? "休暇申請を取り消せませんでした。"));
@@ -265,10 +258,10 @@ export default function MyLeavePage() {
               {submittedBalance.leaveType.name}の利用可能残高:{" "}
               <strong>
                 {submittedBalance.leaveType.consumesBalance
-                  ? days(submittedBalance.availableUnits)
+                  ? formatLeaveUnits(submittedBalance.availableUnits)
                   : "残高管理なし"}
               </strong>
-              （審査待ち {days(submittedBalance.pendingUnits)}）
+              （審査待ち {formatLeaveUnits(submittedBalance.pendingUnits)}）
             </p>
           ) : null}
         </ResultSummary>
@@ -290,11 +283,11 @@ export default function MyLeavePage() {
                 <dt>{balance.leaveType.name}</dt>
                 <dd>
                   {balance.leaveType.consumesBalance
-                    ? days(balance.availableUnits)
+                    ? formatLeaveUnits(balance.availableUnits)
                     : "残高管理なし"}
                 </dd>
                 <small>
-                  審査待ち {days(balance.pendingUnits)}
+                  審査待ち {formatLeaveUnits(balance.pendingUnits)}
                   {balance.nextExpiry ? `・次回失効 ${formatWorkDate(balance.nextExpiry)}` : ""}
                 </small>
               </div>
@@ -427,7 +420,7 @@ export default function MyLeavePage() {
                     </td>
                     <td data-label="状態">
                       <span className={`status-pill status-pill--${request.status}`}>
-                        {statusLabels[request.status]}
+                        {requestStatusLabels[request.status]}
                       </span>
                     </td>
                     <td data-label="操作">
@@ -480,7 +473,7 @@ export default function MyLeavePage() {
                     </td>
                     <td data-label="単位">
                       {transaction.units > 0 ? "+" : ""}
-                      {days(transaction.units)}
+                      {formatLeaveUnits(transaction.units)}
                     </td>
                     <td data-label="理由">{transaction.reason}</td>
                   </tr>
@@ -509,7 +502,8 @@ export default function MyLeavePage() {
         {preview ? (
           <div className="request-preview">
             <p>
-              <strong>{preview.leaveType.name}</strong>を{days(preview.requiredUnits)}申請します。
+              <strong>{preview.leaveType.name}</strong>を{formatLeaveUnits(preview.requiredUnits)}
+              申請します。
             </p>
             <ul>
               {preview.included.map((day) => (
@@ -529,7 +523,7 @@ export default function MyLeavePage() {
               申請後の利用可能残高:{" "}
               {preview.afterAvailableUnits === null
                 ? "残高管理なし"
-                : days(preview.afterAvailableUnits)}
+                : formatLeaveUnits(preview.afterAvailableUnits)}
             </p>
           </div>
         ) : (

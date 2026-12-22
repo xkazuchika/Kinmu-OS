@@ -7,8 +7,6 @@ import { AttendanceClosingPanel } from "@/components/attendance-list/attendance-
 import { AttendanceFilters } from "@/components/attendance-list/attendance-filters";
 import { AttendanceTable } from "@/components/attendance-list/attendance-table";
 import {
-  reconciliationLabels,
-  requestStatusLabels,
   statusFilterLabels,
   type Attendance,
   type Closing,
@@ -36,6 +34,7 @@ import {
 } from "@/lib/attendance-list-filters";
 import { formatYearMonth } from "@/lib/date-format";
 import { currentMonth } from "@/lib/time";
+import { overtimeReconciliationLabels, requestStatusLabels } from "@/lib/display-labels";
 
 const pageSize = 50;
 
@@ -229,8 +228,9 @@ export default function AttendanceManagementPage() {
         {filters.overtimeStatus ? (
           <FilterChip>
             実績差異:{" "}
-            {reconciliationLabels[filters.overtimeStatus as keyof typeof reconciliationLabels] ??
-              filters.overtimeStatus}
+            {overtimeReconciliationLabels[
+              filters.overtimeStatus as keyof typeof overtimeReconciliationLabels
+            ] ?? filters.overtimeStatus}
           </FilterChip>
         ) : null}
       </ListHeader>

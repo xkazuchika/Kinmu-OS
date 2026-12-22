@@ -17,6 +17,7 @@ import {
   workRules,
 } from "@/lib/db/schema";
 import { overtimeReconciliationsForMonth } from "@/lib/overtime-reconciliation";
+import { addDays } from "@/lib/time";
 
 export type AttendanceOperationStatus =
   | "absence"
@@ -68,12 +69,8 @@ export type OperationalAttendanceDay = Readonly<{
 
 function dateList(from: string, to: string) {
   const dates: string[] = [];
-  for (
-    let cursor = new Date(`${from}T00:00:00.000Z`);
-    cursor.toISOString().slice(0, 10) < to;
-    cursor = new Date(cursor.getTime() + 86_400_000)
-  ) {
-    dates.push(cursor.toISOString().slice(0, 10));
+  for (let date = from; date < to; date = addDays(date, 1)) {
+    dates.push(date);
   }
   return dates;
 }

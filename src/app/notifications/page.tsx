@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, PageHeader, StatePanel, Toast } from "@/components/ui";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDateTime } from "@/lib/date-format";
+import { readJson } from "@/lib/read-json";
 
 type Notification = {
   createdAt: string;
@@ -20,10 +21,6 @@ type NotificationPage = {
   nextCursor: string | null;
   unreadCount: number;
 };
-
-async function payload(response: Response) {
-  return (await response.json()) as Record<string, unknown>;
-}
 
 export default function NotificationsPage() {
   const timezone = useOrganizationTimezone();
@@ -41,7 +38,7 @@ export default function NotificationsPage() {
     const parameters = new URLSearchParams({ limit: "30" });
     if (before) parameters.set("before", before);
     const response = await fetch(`/api/notifications?${parameters}`);
-    const result = await payload(response);
+    const result = await readJson(response);
     if (!response.ok) {
       setError(String(result.error ?? "通知を取得できませんでした。"));
       return;
@@ -67,7 +64,7 @@ export default function NotificationsPage() {
       headers: { "content-type": "application/json" },
       method: "PATCH",
     });
-    const result = await payload(response);
+    const result = await readJson(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(String(result.error ?? "通知を既読にできませんでした。"));
@@ -91,7 +88,7 @@ export default function NotificationsPage() {
   async function openNotification(notification: Notification) {
     setSubmitting(true);
     const response = await fetch(`/api/notifications/${notification.id}`, { method: "POST" });
-    const result = await payload(response);
+    const result = await readJson(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(String(result.error ?? "通知の対象を開けませんでした。"));

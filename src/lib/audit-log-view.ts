@@ -16,7 +16,11 @@ import {
   formatWorkDate,
   formatYearMonth,
 } from "@/lib/date-format";
-import { punchTypeLabels } from "@/lib/display-labels";
+import {
+  approvalRequestTypeLabels,
+  overtimeReconciliationLabels,
+  punchTypeLabels,
+} from "@/lib/display-labels";
 import type { auditAction } from "@/lib/db/schema";
 import { roleLabels } from "@/lib/user-admin";
 
@@ -427,13 +431,6 @@ const statusLabels: Readonly<Record<string, string>> = {
   terminated: "退職",
 };
 
-const requestTypeLabels: Readonly<Record<string, string>> = {
-  attendance_correction: "勤怠修正",
-  holiday_work: "休日出勤",
-  leave: "休暇",
-  overtime: "残業",
-};
-
 const operationLabels: Readonly<Record<string, string>> = {
   created: "作成",
   deactivated: "無効化",
@@ -441,14 +438,6 @@ const operationLabels: Readonly<Record<string, string>> = {
   new_draft: "新しい下書きの作成",
   removed: "解除",
   updated: "更新",
-};
-
-const reconciliationLabels: Readonly<Record<string, string>> = {
-  exceeded_request: "申請超過",
-  no_actual: "実績なし",
-  unapproved_actual: "未申請の実績",
-  under_request: "申請未満",
-  within_request: "申請内",
 };
 
 const employeeFieldLabels: Readonly<Record<string, string>> = {
@@ -470,7 +459,7 @@ const routeReasonLabels: Readonly<Record<string, string>> = {
 };
 
 const kindLabels: Readonly<Record<string, string>> = {
-  ...requestTypeLabels,
+  ...approvalRequestTypeLabels,
   attendance: "勤怠",
   departments: "部署",
   employees: "従業員",
@@ -488,7 +477,10 @@ const date: ValueKind = { kind: "date" };
  * are recorded unless an operation-specific override below says otherwise.
  */
 const fieldDefinitions: ReadonlyArray<readonly [string, FieldDefinition]> = [
-  ["requestType", { label: "申請種別", value: { kind: "enum", labels: requestTypeLabels } }],
+  [
+    "requestType",
+    { label: "申請種別", value: { kind: "enum", labels: approvalRequestTypeLabels } },
+  ],
   ["kind", { label: "種類", value: { kind: "enum", labels: kindLabels } }],
   ["targetEmployeeId", { label: "対象従業員", value: employee }],
   ["employeeId", { label: "対象従業員", value: employee }],
@@ -583,7 +575,7 @@ const fieldDefinitions: ReadonlyArray<readonly [string, FieldDefinition]> = [
     {
       label: "残業申請との差異",
       nullText: "指定なし",
-      value: { kind: "enum", labels: reconciliationLabels },
+      value: { kind: "enum", labels: overtimeReconciliationLabels },
     },
   ],
   ["from", { label: "開始日", nullText: "指定なし", value: date }],
@@ -782,7 +774,8 @@ function formatValue(
     case "reconciliations": {
       if (typeof value !== "object" || Array.isArray(value)) return undefined;
       const lines = Object.entries(value as Record<string, unknown>).map(
-        ([status, total]) => `${reconciliationLabels[status] ?? "その他"} ${plain(total)}件`,
+        ([status, total]) =>
+          `${(overtimeReconciliationLabels as Readonly<Record<string, string>>)[status] ?? "その他"} ${plain(total)}件`,
       );
       return lines.length > 0 ? lines : ["なし"];
     }

@@ -47,6 +47,7 @@ CI（`.github/workflows`）は整形 → マイグレーション → 型 → Li
 - **監査ログ**: 操作名は `schema.ts` の `audit_action` という pgEnum です。操作を追加するとマイグレーションが必要で、`src/lib/audit-log-view.ts` に日本語名を付けないと型チェックが失敗します。記録項目の表示定義は統合テストが網羅を検査します。
 - **画面定義**: ナビゲーション、役割ごとのメニュー、各画面の目的文、対応するガイド記事は `src/lib/screen-catalog.ts` にあります。画面の目的は `PageHeader` が見出しの下に一度だけ表示します（`ScreenPurposeProvider`）。
 - **利用ガイド**: `docs/user-guide/*.md` をアプリ内で表示します。カタログは `src/lib/user-guide.ts`。使える Markdown は見出し1〜3、段落、箇条書き、番号付き手順、コード、同じディレクトリへの内部リンクだけです（表・画像・外部URL・生HTMLは不可）。機能や画面操作を変えたら同じ変更で記事も直します。
+- **表示名**: 状態・申請種別・雇用区分などの日本語名は `src/lib/display-labels.ts` にまとめ、画面ごとに作り直しません。「差し戻し」だけは、申請者側（修正待ち）と審査者側で文言を分けています。日付の加算は `src/lib/time.ts` の `addDays`・`monthDateRange` を使います。
 - **見た目**: 「普段は墨、例外は朱、操作は常盤」。色は `src/app/globals.css` の `:root` のトークンだけを使い、朱（`--color-danger`）は対応が必要な例外だけに使います。時刻・時間・件数は `--font-mono-digits`。表は幅48rem以下でカード表示になり、全画面が幅320で横スクロールしないことを E2E が検査します。詳しくは `docs/design-system.md`。
 
 ## 開発の進め方

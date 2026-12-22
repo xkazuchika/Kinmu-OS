@@ -16,6 +16,8 @@ import {
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDateTime, formatWorkDate } from "@/lib/date-format";
 import { currentWorkDate } from "@/lib/time";
+import { readJson } from "@/lib/read-json";
+import { formatLeaveUnits, requestStatusLabels } from "@/lib/display-labels";
 
 type Employee = { displayName: string; employeeNumber: string; id: string };
 type RequestStatus = "approved" | "cancelled" | "pending" | "rejected";
@@ -48,20 +50,10 @@ type ReviewDetail = {
   }>;
 };
 
-const statusLabels: Record<RequestStatus, string> = {
-  approved: "承認済み",
-  cancelled: "取消済み",
-  pending: "審査待ち",
-  rejected: "却下",
-};
 const employeeLabel = (employees: Employee[], employeeId: string) => {
   const employee = employees.find((item) => item.id === employeeId);
   return employee ? `${employee.employeeNumber} ${employee.displayName}` : "従業員";
 };
-
-async function result(response: Response) {
-  return (await response.json()) as Record<string, unknown>;
-}
 
 export default function LeaveReviewPage() {
   const timezone = useOrganizationTimezone();
@@ -91,8 +83,8 @@ export default function LeaveReviewPage() {
       fetch("/api/employees?status=all"),
     ]);
     const [requestPayload, employeePayload] = await Promise.all([
-      result(requestResponse),
-      result(employeeResponse),
+      readJson(requestResponse),
+      readJson(employeeResponse),
     ]);
     if (!requestResponse.ok) {
       setError(String(requestPayload.error ?? "休暇申請を取得できませんでした。"));
@@ -111,7 +103,7 @@ export default function LeaveReviewPage() {
   async function selectRequest(requestId: string) {
     setError(undefined);
     const response = await fetch(`/api/leave/requests/${requestId}`);
-    const payload = await result(response);
+    const payload = await readJson(response);
     if (!response.ok) {
       setError(String(payload.error ?? "休暇申請の詳細を取得できませんでした。"));
       return;
@@ -130,7 +122,7 @@ export default function LeaveReviewPage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const payload = await result(response);
+    const payload = await readJson(response);
     setSubmitting(false);
     setApproval(undefined);
     if (!response.ok) {
@@ -158,7 +150,7 @@ export default function LeaveReviewPage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const payload = await result(response);
+    const payload = await readJson(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(String(payload.error ?? "欠勤を確定できませんでした。"));
@@ -216,7 +208,7 @@ export default function LeaveReviewPage() {
                       </span>
                       <span>
                         {request.leaveTypeName}
-                        <small>{statusLabels[request.status]}</small>
+                        <small>{requestStatusLabels[request.status]}</small>
                       </span>
                     </button>
                   </li>
@@ -239,7 +231,7 @@ export default function LeaveReviewPage() {
                     </p>
                   </div>
                   <span className={`status-pill status-pill--${detail.request.status}`}>
-                    {statusLabels[detail.request.status]}
+                    {requestStatusLabels[detail.request.status]}
                   </span>
                 </header>
                 <Table label="休暇申請の対象日">
@@ -282,16 +274,20 @@ export default function LeaveReviewPage() {
                   <div>
                     <dt>台帳残高</dt>
                     <dd>
-                      {detail.balance ? `${detail.balance.ledgerUnits / 2}日` : "残高管理なし"}
+                      {detail.balance
+                        ? formatLeaveUnits(detail.balance.ledgerUnits)
+                        : "残高管理なし"}
                     </dd>
                   </div>
                   <div>
                     <dt>審査待ち予約</dt>
-                    <dd>{detail.balance ? `${detail.balance.pendingUnits / 2}日` : "—"}</dd>
+                    <dd>{detail.balance ? formatLeaveUnits(detail.balance.pendingUnits) : "—"}</dd>
                   </div>
                   <div>
                     <dt>承認後の利用可能</dt>
-                    <dd>{detail.balance ? `${detail.balance.availableUnits / 2}日` : "—"}</dd>
+                    <dd>
+                      {detail.balance ? formatLeaveUnits(detail.balance.availableUnits) : "—"}
+                    </dd>
                   </div>
                   <div>
                     <dt>付与ロット</dt>

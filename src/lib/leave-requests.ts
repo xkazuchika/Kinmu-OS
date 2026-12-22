@@ -31,7 +31,7 @@ import {
   getLeaveBalance,
   LeaveLedgerValidationError,
 } from "@/lib/leave-ledger";
-import { workDateFor, type WorkDate } from "@/lib/time";
+import { addDays, workDateFor, type WorkDate } from "@/lib/time";
 import { resolveWorkSchedule, validateWorkDate } from "@/lib/work-calendar";
 
 type LeaveUnit = "full_day" | "half_day";
@@ -64,12 +64,8 @@ export function datesBetween(from: string, to: string) {
   const end = validateWorkDate(to, "終了日");
   if (end < start) throw new LeaveRequestValidationError("終了日は開始日以後にしてください。");
   const dates: WorkDate[] = [];
-  for (
-    let cursor = new Date(`${start}T00:00:00.000Z`);
-    cursor.toISOString().slice(0, 10) <= end;
-    cursor = new Date(cursor.getTime() + 86_400_000)
-  ) {
-    dates.push(cursor.toISOString().slice(0, 10) as WorkDate);
+  for (let date = start; date <= end; date = addDays(date, 1)) {
+    dates.push(date);
     if (dates.length > 366)
       throw new LeaveRequestValidationError("申請期間は366日以内にしてください。");
   }

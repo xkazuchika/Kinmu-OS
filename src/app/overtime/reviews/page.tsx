@@ -15,7 +15,12 @@ import {
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDuration, formatTime, formatWorkDate } from "@/lib/date-format";
 import type { PunchType } from "@/lib/attendance";
-import { punchTypeLabels } from "@/lib/display-labels";
+import {
+  approvalRequestTypeLabels,
+  punchTypeLabels,
+  requestStatusLabels,
+} from "@/lib/display-labels";
+import { readJson } from "@/lib/read-json";
 
 type Status = "approved" | "cancelled" | "pending" | "rejected";
 type Kind = "holiday_work" | "overtime";
@@ -46,17 +51,6 @@ type Detail = {
   };
 };
 
-const statusLabels: Record<Status, string> = {
-  approved: "承認済み",
-  cancelled: "取消済み",
-  pending: "審査待ち",
-  rejected: "却下",
-};
-const kindLabels: Record<Kind, string> = { holiday_work: "休日出勤", overtime: "残業" };
-async function payload(response: Response) {
-  return (await response.json()) as Record<string, unknown>;
-}
-
 export default function OvertimeReviewsPage() {
   const approvalButtonRef = useRef<HTMLButtonElement>(null);
   const [rows, setRows] = useState<ReviewRow[]>([]);
@@ -75,7 +69,7 @@ export default function OvertimeReviewsPage() {
     const parameters = new URLSearchParams({ status });
     if (kind) parameters.set("kind", kind);
     const response = await fetch(`/api/overtime/reviews?${parameters}`);
-    const result = await payload(response);
+    const result = await readJson(response);
     if (!response.ok) {
       setError(String(result.error ?? "残業申請を取得できませんでした。"));
       return;
@@ -97,7 +91,7 @@ export default function OvertimeReviewsPage() {
 
   async function selectRequest(requestId: string) {
     const response = await fetch(`/api/overtime/reviews/${requestId}`);
-    const result = await payload(response);
+    const result = await readJson(response);
     if (!response.ok) {
       setError(String(result.error ?? "申請詳細を取得できませんでした。"));
       return;
@@ -118,7 +112,7 @@ export default function OvertimeReviewsPage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const result = await payload(response);
+    const result = await readJson(response);
     setSubmitting(false);
     setApproval(false);
     if (!response.ok) {
@@ -193,9 +187,9 @@ export default function OvertimeReviewsPage() {
                         <small>{formatWorkDate(row.request.workDate)}</small>
                       </span>
                       <span>
-                        {kindLabels[row.request.kind]}
+                        {approvalRequestTypeLabels[row.request.kind]}
                         <small>
-                          {row.request.plannedMinutes}分・{statusLabels[row.request.status]}
+                          {row.request.plannedMinutes}分・{requestStatusLabels[row.request.status]}
                         </small>
                       </span>
                     </button>
@@ -218,12 +212,13 @@ export default function OvertimeReviewsPage() {
                 <header>
                   <div>
                     <h3>
-                      {kindLabels[detail.request.kind]}・{formatWorkDate(detail.request.workDate)}
+                      {approvalRequestTypeLabels[detail.request.kind]}・
+                      {formatWorkDate(detail.request.workDate)}
                     </h3>
                     <p>{detail.request.reason}</p>
                   </div>
                   <span className={`status-pill status-pill--${detail.request.status}`}>
-                    {statusLabels[detail.request.status]}
+                    {requestStatusLabels[detail.request.status]}
                   </span>
                 </header>
                 <dl className="review-facts">

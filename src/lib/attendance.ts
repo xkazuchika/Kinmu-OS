@@ -19,7 +19,7 @@ import {
   organizations,
 } from "@/lib/db/schema";
 import { assertEmployeeCanPunch } from "@/lib/employees";
-import { calculateDailyMinutes, workDateFor, type WorkDate } from "@/lib/time";
+import { calculateDailyMinutes, monthDateRange, workDateFor, type WorkDate } from "@/lib/time";
 import { findEffectiveWorkRule } from "@/lib/db/work-rules";
 import { resolveWorkSchedule } from "@/lib/work-calendar";
 import {
@@ -149,9 +149,7 @@ export async function recomputeAttendanceDay(
 function monthRange(month: string) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
     throw new AttendanceError("対象月が正しくありません。");
-  const [year, monthNumber] = month.split("-").map(Number);
-  const next = new Date(Date.UTC(year, monthNumber, 1));
-  return { from: `${month}-01`, to: next.toISOString().slice(0, 10) };
+  return monthDateRange(month);
 }
 
 export async function getMonthlyAttendance(db: AppDatabase, actor: SessionActor, month: string) {

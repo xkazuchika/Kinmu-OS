@@ -2,6 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import type { AppDatabase } from "@/lib/db/client";
 import { approvalCases, employees, notifications, users } from "@/lib/db/schema";
+import { approvalRequestTypeLabels } from "@/lib/display-labels";
 
 type ApprovalCase = typeof approvalCases.$inferSelect;
 type NotificationDatabase = Pick<AppDatabase, "insert" | "select">;
@@ -9,15 +10,8 @@ type NotificationDatabase = Pick<AppDatabase, "insert" | "select">;
 type ApprovalEvent =
   "approved" | "cancelled" | "rejected" | "resubmitted" | "returned" | "submitted";
 
-const requestTypeLabels = {
-  attendance_correction: "勤怠修正",
-  holiday_work: "休日出勤",
-  leave: "休暇",
-  overtime: "残業",
-} as const;
-
 function caseLabel(approvalCase: ApprovalCase) {
-  return requestTypeLabels[approvalCase.requestType];
+  return approvalRequestTypeLabels[approvalCase.requestType];
 }
 
 async function adminPoolRecipients(

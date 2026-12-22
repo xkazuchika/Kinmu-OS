@@ -172,6 +172,12 @@ export function formatDuration(minutes: number): string {
   return rest === 0 ? `${sign}${hours}時間` : `${sign}${hours}時間${rest}分`;
 }
 
+/** "8時間05分" for totals in a list, where the minutes line up; "—" when not recorded. */
+export function formatPaddedDuration(minutes: number | null): string {
+  if (minutes === null) return "—";
+  return `${Math.floor(minutes / 60)}時間${String(minutes % 60).padStart(2, "0")}分`;
+}
+
 /** "09:05" for an `<input type="time">` value, in the organization timezone. */
 export function timeInputValue(value: Instant, timezone: string): string {
   const parts = instantParts(value, timezone);

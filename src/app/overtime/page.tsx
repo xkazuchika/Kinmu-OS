@@ -22,6 +22,8 @@ import {
 } from "@/components/ui";
 import { formatWorkDate } from "@/lib/date-format";
 import { currentWorkDate } from "@/lib/time";
+import { readJson } from "@/lib/read-json";
+import { approvalRequestTypeLabels, requestStatusLabels } from "@/lib/display-labels";
 
 type RequestStatus = "approved" | "cancelled" | "pending" | "rejected";
 type RequestKind = "holiday_work" | "overtime";
@@ -72,21 +74,6 @@ type Draft = {
   workDate: string;
 };
 
-const statusLabels: Record<RequestStatus, string> = {
-  approved: "承認済み",
-  cancelled: "取消済み",
-  pending: "審査待ち",
-  rejected: "却下",
-};
-const kindLabels: Record<RequestKind, string> = {
-  holiday_work: "休日出勤",
-  overtime: "残業",
-};
-
-async function payload(response: Response) {
-  return (await response.json()) as Record<string, unknown>;
-}
-
 export default function OvertimePage() {
   const today = currentWorkDate(useOrganizationTimezone());
   const previewButtonRef = useRef<HTMLButtonElement>(null);
@@ -106,7 +93,7 @@ export default function OvertimePage() {
     const parameters = new URLSearchParams({ policyDate: today });
     if (status) parameters.set("status", status);
     const response = await fetch(`/api/overtime/requests?${parameters}`);
-    const result = await payload(response);
+    const result = await readJson(response);
     if (!response.ok) {
       setError(String(result.error ?? "残業・休日出勤申請を取得できませんでした。"));
       return;
@@ -125,7 +112,7 @@ export default function OvertimePage() {
     const response = await fetch(
       `/api/overtime/requests?${new URLSearchParams({ policyDate, status })}`,
     );
-    const result = await payload(response);
+    const result = await readJson(response);
     if (response.ok) setPolicy((result.policy as Policy | null) ?? null);
   }
 
@@ -148,7 +135,7 @@ export default function OvertimePage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const result = await payload(response);
+    const result = await readJson(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(String(result.error ?? "申請内容を確認できませんでした。"));
@@ -167,7 +154,7 @@ export default function OvertimePage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const result = await payload(response);
+    const result = await readJson(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(String(result.error ?? "申請を送信できませんでした。"));
@@ -189,7 +176,7 @@ export default function OvertimePage() {
       headers: { "content-type": "application/json" },
       method: "PATCH",
     });
-    const result = await payload(response);
+    const result = await readJson(response);
     setSubmitting(false);
     setCancelTarget(undefined);
     if (!response.ok) {
@@ -362,7 +349,7 @@ export default function OvertimePage() {
                 <tr key={request.id}>
                   <td data-label="勤務日">{formatWorkDate(request.workDate)}</td>
                   <td data-label="区分・時間">
-                    {kindLabels[request.kind]}
+                    {approvalRequestTypeLabels[request.kind]}
                     <br />
                     <small>
                       {request.plannedMinutes}分（休憩 {request.plannedBreakMinutes}分）
@@ -379,7 +366,7 @@ export default function OvertimePage() {
                   </td>
                   <td data-label="状態">
                     <span className={`status-pill status-pill--${request.status}`}>
-                      {statusLabels[request.status]}
+                      {requestStatusLabels[request.status]}
                     </span>
                   </td>
                   <td data-label="操作">
@@ -425,7 +412,7 @@ export default function OvertimePage() {
           <dl className="review-facts">
             <div>
               <dt>区分</dt>
-              <dd>{kindLabels[preview.kind]}</dd>
+              <dd>{approvalRequestTypeLabels[preview.kind]}</dd>
             </div>
             <div>
               <dt>勤務予定</dt>

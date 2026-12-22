@@ -23,7 +23,7 @@ import {
   workRules,
 } from "@/lib/db/schema";
 import { organizationTimezone } from "@/lib/organization-time";
-import { currentMonth } from "@/lib/time";
+import { currentMonth, monthDateRange } from "@/lib/time";
 
 export type AttendanceMonthState = "closed" | "open";
 type AttendanceClosingQueryDatabase = Pick<AppDatabase, "select">;
@@ -51,11 +51,7 @@ export function validateTargetMonth(month: string) {
 
 export function attendanceMonthRange(month: string) {
   validateTargetMonth(month);
-  const [year, monthNumber] = month.split("-").map(Number);
-  return {
-    from: `${month}-01`,
-    to: new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 10),
-  };
+  return monthDateRange(month);
 }
 
 export function isEndedAttendanceMonth(month: string, timezone: string, instant = new Date()) {

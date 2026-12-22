@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 
 import { Button, Field, PageHeader, SelectField, Table, Toast } from "@/components/ui";
+import { employeeStatusLabels } from "@/lib/display-labels";
 
 type Department = { id: string; name: string };
 type EmployeeState = "active" | "on_leave" | "scheduled" | "terminated";
@@ -26,13 +27,6 @@ export type EditableEmployee = {
     status: EmployeeState;
   }>;
   userId: string | null;
-};
-
-const statusLabels = {
-  active: "在籍",
-  on_leave: "休職",
-  scheduled: "予定入社",
-  terminated: "退職",
 };
 
 export function EmployeeEditor({
@@ -212,7 +206,7 @@ export function EmployeeEditor({
             {employee.statusHistory.map((entry) => (
               <tr key={entry.id}>
                 <td>{entry.effectiveOn}</td>
-                <td>{statusLabels[entry.status]}</td>
+                <td>{employeeStatusLabels[entry.status]}</td>
                 <td>{entry.reason ?? "—"}</td>
               </tr>
             ))}

@@ -17,6 +17,7 @@ import {
 import { ApprovalSnapshot } from "@/components/approval-snapshot";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDateTime, formatWorkDate } from "@/lib/date-format";
+import { approvalRequestTypeLabels, reviewStatusLabels } from "@/lib/display-labels";
 
 type ApprovalDetail = {
   assignedApproverName: string | null;
@@ -56,19 +57,6 @@ type EligibleUser = {
   status: "active" | "disabled" | "pending_setup";
 };
 
-const requestTypeLabels = {
-  attendance_correction: "勤怠修正",
-  holiday_work: "休日出勤",
-  leave: "休暇",
-  overtime: "残業",
-} as const;
-const statusLabels = {
-  approved: "承認済み",
-  cancelled: "取消済み",
-  pending: "審査待ち",
-  rejected: "却下",
-  returned: "差し戻し中",
-} as const;
 const routeLabels: Record<string, string> = {
   delegated: "引継ぎ先へ割当",
   department_route: "部署別の承認経路",
@@ -208,8 +196,8 @@ export default function ApprovalCasePage() {
             受信箱へ戻る
           </Link>
         }
-        status={statusLabels[detail.case.status]}
-        title={`${requestTypeLabels[detail.case.requestType]}の確認`}
+        status={reviewStatusLabels[detail.case.status]}
+        title={`${approvalRequestTypeLabels[detail.case.requestType]}の確認`}
       >
         対象者、申請内容、経路根拠、現在版を上から確認して審査します。
       </PageHeader>

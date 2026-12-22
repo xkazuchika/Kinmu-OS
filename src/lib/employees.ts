@@ -11,6 +11,7 @@ import {
   users,
 } from "@/lib/db/schema";
 import { DepartmentManagementError } from "@/lib/departments";
+import { addDays } from "@/lib/time";
 
 type EmployeeStatus = (typeof employeeStatus.enumValues)[number];
 type EmploymentType = (typeof employmentType.enumValues)[number];
@@ -235,12 +236,6 @@ export async function getEmployeeDetails(
   return { ...employee, primaryDepartment, statusHistory };
 }
 
-function previousDate(value: string) {
-  const date = new Date(`${value}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() - 1);
-  return date.toISOString().slice(0, 10);
-}
-
 export async function updateEmployeeRecord(
   db: AppDatabase,
   input: {
@@ -360,7 +355,7 @@ export async function updateEmployeeRecord(
         if (currentAssignment) {
           await transaction
             .update(employeeDepartments)
-            .set({ endedOn: previousDate(effectiveOn) })
+            .set({ endedOn: addDays(effectiveOn, -1) })
             .where(eq(employeeDepartments.id, currentAssignment.id));
         }
         await transaction.insert(employeeDepartments).values({

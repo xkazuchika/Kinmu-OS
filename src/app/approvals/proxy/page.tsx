@@ -13,14 +13,11 @@ import {
 } from "@/components/ui";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { localDateTimeToInstant, TimeValidationError } from "@/lib/time";
+import { readJson } from "@/lib/read-json";
 
 type Employee = { displayName: string; employeeNumber: string; id: string };
 type LeaveType = { active: boolean; id: string; name: string; requestable: boolean };
 type ProxyKind = "attendance" | "leave" | "overtime";
-
-async function payload(response: Response) {
-  return (await response.json()) as { error?: string };
-}
 
 export default function ProxyRequestPage() {
   const timezone = useOrganizationTimezone();
@@ -113,7 +110,7 @@ export default function ProxyRequestPage() {
         method: "POST",
       });
     }
-    const result = await payload(response);
+    const result = await readJson<{ error?: string }>(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(result.error ?? "代理申請を作成できませんでした。");

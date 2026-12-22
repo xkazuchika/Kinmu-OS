@@ -14,6 +14,7 @@ import {
 } from "@/components/ui";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDate, formatWorkDate } from "@/lib/date-format";
+import { approvalRequestTypeLabels, reviewStatusLabels } from "@/lib/display-labels";
 
 type ApprovalItem = {
   ageDays: number;
@@ -31,20 +32,6 @@ type ApprovalItem = {
   submittedOnBehalf: boolean;
   targetDate: string;
 };
-
-const requestTypeLabels = {
-  attendance_correction: "勤怠修正",
-  holiday_work: "休日出勤",
-  leave: "休暇",
-  overtime: "残業",
-} as const;
-const statusLabels = {
-  approved: "承認済み",
-  cancelled: "取消済み",
-  pending: "審査待ち",
-  rejected: "却下",
-  returned: "差し戻し中",
-} as const;
 
 export default function ApprovalInboxPage() {
   const timezone = useOrganizationTimezone();
@@ -191,7 +178,7 @@ export default function ApprovalInboxPage() {
               {items.map((item) => (
                 <tr key={item.id}>
                   <td data-label="申請">
-                    <strong>{requestTypeLabels[item.requestType]}</strong>
+                    <strong>{approvalRequestTypeLabels[item.requestType]}</strong>
                     {item.submittedOnBehalf ? (
                       <span className="approval-flag">代理作成</span>
                     ) : null}
@@ -215,7 +202,7 @@ export default function ApprovalInboxPage() {
                     </small>
                   </td>
                   <td data-label="状態">
-                    {statusLabels[item.status]}
+                    {reviewStatusLabels[item.status]}
                     {item.overdue ? <span className="approval-alert">期限超過</span> : null}
                   </td>
                   <td data-label="次の操作">

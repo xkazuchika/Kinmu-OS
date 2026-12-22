@@ -18,6 +18,7 @@ import {
   TaskContext,
   Toast,
 } from "@/components/ui";
+import { employeeStatusLabels, employmentTypeLabels } from "@/lib/display-labels";
 
 type Department = { active: boolean; id: string; name: string };
 type Employee = {
@@ -28,19 +29,6 @@ type Employee = {
   id: string;
   joinedOn: string;
   status: "active" | "on_leave" | "scheduled" | "terminated";
-};
-
-const employmentLabels = {
-  contract: "契約社員",
-  full_time: "正社員",
-  other: "その他",
-  part_time: "パート・アルバイト",
-};
-const statusLabels = {
-  active: "在籍",
-  on_leave: "休職",
-  scheduled: "予定入社",
-  terminated: "退職",
 };
 
 export default function EmployeesPage() {
@@ -270,7 +258,7 @@ export default function EmployeesPage() {
             </SelectField>
             <SelectField id="employee-filter-status" label="在籍状態" name="status">
               <option value="">すべて</option>
-              {Object.entries(statusLabels).map(([value, label]) => (
+              {Object.entries(employeeStatusLabels).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>
@@ -314,8 +302,8 @@ export default function EmployeesPage() {
                     <Link href={`/employees/${employee.id}`}>{employee.displayName}</Link>
                   </td>
                   <td data-label="主所属">{employee.departmentName}</td>
-                  <td data-label="雇用区分">{employmentLabels[employee.employmentType]}</td>
-                  <td data-label="在籍状態">{statusLabels[employee.status]}</td>
+                  <td data-label="雇用区分">{employmentTypeLabels[employee.employmentType]}</td>
+                  <td data-label="在籍状態">{employeeStatusLabels[employee.status]}</td>
                   <td data-label="入社日">{employee.joinedOn}</td>
                 </tr>
               ))}

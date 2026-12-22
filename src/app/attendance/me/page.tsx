@@ -9,11 +9,7 @@ import { listOwnAttendanceCorrections } from "@/lib/attendance-corrections";
 import { shellSessionForToken, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { getDatabase } from "@/lib/db/client";
 import { currentMonth } from "@/lib/time";
-
-function hours(minutes: number | null) {
-  if (minutes === null) return "—";
-  return `${Math.floor(minutes / 60)}時間${String(minutes % 60).padStart(2, "0")}分`;
-}
+import { formatPaddedDuration } from "@/lib/date-format";
 
 export default async function MyAttendancePage({
   searchParams,
@@ -81,15 +77,15 @@ export default async function MyAttendancePage({
       <dl className="work-summary work-summary--prominent">
         <div>
           <dt>実労働</dt>
-          <dd>{hours(attendance.totals.workedMinutes)}</dd>
+          <dd>{formatPaddedDuration(attendance.totals.workedMinutes)}</dd>
         </div>
         <div>
           <dt>所定</dt>
-          <dd>{hours(attendance.totals.scheduledMinutes)}</dd>
+          <dd>{formatPaddedDuration(attendance.totals.scheduledMinutes)}</dd>
         </div>
         <div>
           <dt>残業</dt>
-          <dd>{hours(attendance.totals.overtimeMinutes)}</dd>
+          <dd>{formatPaddedDuration(attendance.totals.overtimeMinutes)}</dd>
         </div>
       </dl>
       <p className="report-note">

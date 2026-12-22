@@ -1,7 +1,7 @@
 import { and, count, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 
 import type { AppDatabase } from "@/lib/db/client";
-import { organizationLocalDateTimeToInstant } from "@/lib/time";
+import { addDays, monthDateRange, organizationLocalDateTimeToInstant } from "@/lib/time";
 import { projectOperationalAttendanceMonth } from "@/lib/attendance-operations";
 import { countOpenAttendanceCorrections } from "@/lib/attendance-corrections";
 import {
@@ -15,11 +15,7 @@ import {
 
 function rangeForMonth(month: string) {
   if (!/^\d{4}-\d{2}$/.test(month)) throw new Error("Invalid month");
-  const [year, monthNumber] = month.split("-").map(Number);
-  return {
-    from: `${month}-01`,
-    to: new Date(Date.UTC(year, monthNumber, 1)).toISOString().slice(0, 10),
-  };
+  return monthDateRange(month);
 }
 
 export async function managementDashboard(db: AppDatabase, organizationId: string, month: string) {
@@ -129,11 +125,6 @@ export function csv(rows: unknown[][]) {
 
 export const AUDIT_SEARCH_LIMIT = 500;
 
-function nextWorkDate(workDate: string) {
-  const [year, month, day] = workDate.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
-}
-
 /**
  * Turns the start and end dates of an audit search into a half-open range of
  * instants: from the start date's midnight to the midnight after the end date,
@@ -153,7 +144,7 @@ export function auditSearchPeriod(
     organizationLocalDateTimeToInstant(timezone, input.to, "00:00", "終了日");
     period.to = organizationLocalDateTimeToInstant(
       timezone,
-      nextWorkDate(input.to),
+      addDays(input.to, 1),
       "00:00",
       "終了日",
     );

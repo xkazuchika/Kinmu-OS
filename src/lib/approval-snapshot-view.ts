@@ -11,7 +11,7 @@ import {
   formatTimeRange,
   formatWorkDate,
 } from "@/lib/date-format";
-import { punchTypeLabels } from "@/lib/display-labels";
+import { approvalRequestTypeLabels, punchTypeLabels } from "@/lib/display-labels";
 
 export type ApprovalRequestType = "attendance_correction" | "holiday_work" | "leave" | "overtime";
 
@@ -35,13 +35,6 @@ type Definition = {
   /** Keys this definition renders or deliberately hides. */
   handledKeys: readonly string[];
   rows: (snapshot: Snapshot, timezone: string) => SnapshotRow[];
-};
-
-const requestTypeLabels: Record<ApprovalRequestType, string> = {
-  attendance_correction: "勤怠修正",
-  holiday_work: "休日出勤",
-  leave: "休暇",
-  overtime: "残業",
 };
 
 const dayKindLabels: Record<string, string> = {
@@ -128,7 +121,7 @@ const overtimeDefinition: Definition = {
       row(
         "requestType",
         "区分",
-        requestTypeLabels[snapshot.requestType as ApprovalRequestType] ?? undefined,
+        approvalRequestTypeLabels[snapshot.requestType as ApprovalRequestType] ?? undefined,
       ),
       row("workDate", "対象日", workDate ? formatWorkDate(workDate) : undefined),
       row(

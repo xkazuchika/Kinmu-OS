@@ -19,7 +19,8 @@ import {
   Toast,
 } from "@/components/ui";
 import { formatWorkDate } from "@/lib/date-format";
-import { currentWorkDate } from "@/lib/time";
+import { addDays, currentWorkDate } from "@/lib/time";
+import { readJson } from "@/lib/read-json";
 
 type Policy = {
   activatedAt: string | null;
@@ -40,15 +41,6 @@ type ActivationPreview = {
 };
 
 const statusLabels = { active: "有効", draft: "ドラフト", inactive: "過去設定" } as const;
-const nextDate = (value: string) => {
-  const date = new Date(`${value}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + 1);
-  return date.toISOString().slice(0, 10);
-};
-
-async function payload(response: Response) {
-  return (await response.json()) as Record<string, unknown>;
-}
 
 export default function OvertimeSettingsPage() {
   const today = currentWorkDate(useOrganizationTimezone());
@@ -64,11 +56,11 @@ export default function OvertimeSettingsPage() {
   useUnsavedChanges(dirty);
   const template = editing ?? policies.find((policy) => policy.status === "active");
   const suggestedEffectiveFrom =
-    editing?.effectiveFrom ?? (template ? nextDate(template.effectiveFrom) : today);
+    editing?.effectiveFrom ?? (template ? addDays(template.effectiveFrom, 1) : today);
 
   const load = useCallback(async () => {
     const response = await fetch("/api/overtime/policies");
-    const result = await payload(response);
+    const result = await readJson(response);
     if (!response.ok) {
       setError(String(result.error ?? "残業申請設定を取得できませんでした。"));
       setLoaded(true);
@@ -104,7 +96,7 @@ export default function OvertimeSettingsPage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const result = await payload(response);
+    const result = await readJson(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(String(result.error ?? "設定を保存できませんでした。"));
@@ -122,7 +114,7 @@ export default function OvertimeSettingsPage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const result = await payload(response);
+    const result = await readJson(response);
     setSubmitting(false);
     if (!response.ok) {
       setError(String(result.error ?? "有効化の影響を確認できませんでした。"));
@@ -143,7 +135,7 @@ export default function OvertimeSettingsPage() {
       headers: { "content-type": "application/json" },
       method: "POST",
     });
-    const result = await payload(response);
+    const result = await readJson(response);
     setSubmitting(false);
     setActivation(undefined);
     if (!response.ok) {

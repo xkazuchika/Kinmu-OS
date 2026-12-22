@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   TimeValidationError,
+  addDays,
   calculateDailyMinutes,
   currentMonth,
   currentWorkDate,
   localDateTimeToInstant,
+  monthDateRange,
   validateOrganizationTimezone,
   workDateFor,
 } from "@/lib/time";
@@ -16,6 +18,14 @@ describe("organization time utilities", () => {
 
     expect(workDateFor(instant, "Asia/Tokyo")).toBe("2026-07-15");
     expect(workDateFor(instant, "America/Los_Angeles")).toBe("2026-07-14");
+  });
+
+  it("moves calendar dates across months, years, and leap days", () => {
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDays("2027-01-01", -1)).toBe("2026-12-31");
+    expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
+    expect(addDays("2026-02-28", 1)).toBe("2026-03-01");
+    expect(monthDateRange("2026-12")).toEqual({ from: "2026-12-01", to: "2027-01-01" });
   });
 
   it("finds the organization's today and month around midnight and 9:00 in Tokyo", () => {

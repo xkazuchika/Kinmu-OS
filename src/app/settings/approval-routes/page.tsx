@@ -13,6 +13,7 @@ import {
   Toast,
 } from "@/components/ui";
 import { formatWorkDate } from "@/lib/date-format";
+import { approvalRequestTypeLabels } from "@/lib/display-labels";
 
 type Department = { active: boolean; id: string; name: string };
 type User = {
@@ -33,13 +34,6 @@ type Route = {
   requestType: "attendance_correction" | "holiday_work" | "leave" | "overtime";
   version: number;
 };
-
-const requestTypeLabels = {
-  attendance_correction: "勤怠修正",
-  holiday_work: "休日出勤",
-  leave: "休暇",
-  overtime: "残業",
-} as const;
 
 export default function ApprovalRoutesPage() {
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -183,7 +177,7 @@ export default function ApprovalRoutesPage() {
             required
           >
             <option value="">選択してください</option>
-            {Object.entries(requestTypeLabels).map(([value, label]) => (
+            {Object.entries(approvalRequestTypeLabels).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
@@ -264,7 +258,7 @@ export default function ApprovalRoutesPage() {
               {routes.map((route) => (
                 <tr key={route.id}>
                   <td data-label="部署">{route.departmentName}</td>
-                  <td data-label="申請種別">{requestTypeLabels[route.requestType]}</td>
+                  <td data-label="申請種別">{approvalRequestTypeLabels[route.requestType]}</td>
                   <td data-label="担当者">{route.approverDisplayName}</td>
                   <td data-label="適用期間">
                     {formatWorkDate(route.effectiveFrom)}〜

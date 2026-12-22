@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 
 import { useUnsavedChanges } from "@/components/form-state";
 import { AsyncButton, Field, PageHeader, ResultSummary, Toast } from "@/components/ui";
+import { employeeStatusLabels, employmentTypeLabels } from "@/lib/display-labels";
 
 type Profile = {
   contactEmail: string | null;
@@ -13,19 +14,6 @@ type Profile = {
   employmentType: "contract" | "full_time" | "other" | "part_time";
   phoneNumber: string | null;
   status: "active" | "on_leave" | "scheduled" | "terminated";
-};
-
-const employmentLabels = {
-  contract: "契約社員",
-  full_time: "正社員",
-  other: "その他",
-  part_time: "パート・アルバイト",
-};
-const statusLabels = {
-  active: "在籍",
-  on_leave: "休職",
-  scheduled: "予定入社",
-  terminated: "退職",
 };
 
 export function ProfileEditor({ profile }: { profile: Profile }) {
@@ -55,7 +43,7 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
 
   return (
     <main className="profile-page">
-      <PageHeader status={statusLabels[profile.status]} title="プロフィール">
+      <PageHeader status={employeeStatusLabels[profile.status]} title="プロフィール">
         自分の登録情報を確認し、連絡先だけを更新できます。
       </PageHeader>
       <dl className="profile-list">
@@ -73,11 +61,11 @@ export function ProfileEditor({ profile }: { profile: Profile }) {
         </div>
         <div>
           <dt>雇用区分</dt>
-          <dd>{employmentLabels[profile.employmentType]}</dd>
+          <dd>{employmentTypeLabels[profile.employmentType]}</dd>
         </div>
         <div>
           <dt>在籍状態</dt>
-          <dd>{statusLabels[profile.status]}</dd>
+          <dd>{employeeStatusLabels[profile.status]}</dd>
         </div>
       </dl>
       <section className="profile-contact" aria-labelledby="profile-contact-heading">

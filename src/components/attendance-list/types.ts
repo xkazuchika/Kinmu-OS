@@ -79,30 +79,6 @@ export type Closing = {
 export const minutes = (value: number | null) =>
   value === null ? "—" : `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
 
-export const operationalStatusLabels: Record<Attendance["operationalStatus"], string> = {
-  absence: "欠勤",
-  conflict: "要確認",
-  leave_full: "全日休暇",
-  leave_half_worked: "半日休暇・勤務",
-  non_workday: "休日",
-  open_punch: "未退勤",
-  unresolved: "未解決",
-  worked: "勤務済み",
-};
-export const requestStatusLabels = {
-  approved: "承認済み",
-  cancelled: "取消済み",
-  pending: "審査待ち",
-  rejected: "却下",
-} as const;
-export const reconciliationLabels = {
-  exceeded_request: "申請超過",
-  no_actual: "実績なし",
-  unapproved_actual: "未申請の実績",
-  under_request: "申請未満",
-  within_request: "申請内",
-} as const;
-
 export const statusFilterLabels: Record<string, string> = {
   absence: "欠勤のみ",
   conflict: "日区分の競合のみ",

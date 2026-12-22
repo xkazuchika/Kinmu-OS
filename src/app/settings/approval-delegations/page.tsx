@@ -15,6 +15,7 @@ import {
 } from "@/components/ui";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDateTime, formatDateTimeRange, formatWorkDate } from "@/lib/date-format";
+import { approvalRequestTypeLabels } from "@/lib/display-labels";
 
 type Department = { active: boolean; id: string; name: string };
 type User = {
@@ -38,13 +39,6 @@ type PreviewCase = {
   id: string;
   targetDate: string;
 };
-
-const requestTypeLabels = {
-  attendance_correction: "勤怠修正",
-  holiday_work: "休日出勤",
-  leave: "休暇",
-  overtime: "残業",
-} as const;
 
 export default function ApprovalDelegationsPage() {
   const timezone = useOrganizationTimezone();
@@ -168,7 +162,7 @@ export default function ApprovalDelegationsPage() {
           </SelectField>
           <SelectField id="requestType" label="申請種別" name="requestType" required>
             <option value="">選択してください</option>
-            {Object.entries(requestTypeLabels).map(([value, label]) => (
+            {Object.entries(approvalRequestTypeLabels).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
@@ -280,7 +274,7 @@ export default function ApprovalDelegationsPage() {
                 <tr key={item.id}>
                   <td data-label="部署・申請">
                     {item.departmentName}
-                    <small>{requestTypeLabels[item.requestType]}</small>
+                    <small>{approvalRequestTypeLabels[item.requestType]}</small>
                   </td>
                   <td data-label="元担当">{userName(item.originalApproverUserId)}</td>
                   <td data-label="代理担当">{userName(item.delegateApproverUserId)}</td>
