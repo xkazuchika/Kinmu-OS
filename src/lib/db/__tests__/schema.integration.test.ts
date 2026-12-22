@@ -27,7 +27,7 @@ import { findEffectiveWorkRule } from "@/lib/db/work-rules";
 import { DepartmentManagementError, requireActiveDepartment } from "@/lib/departments";
 import { commitCsvImport, CsvImportValidationError, previewCsvImport } from "@/lib/csv-imports";
 import {
-  assertEmployeeCanPunch,
+  assertEmployedOn,
   changeEmployeeStatus,
   createEmployee,
   EmployeeManagementError,
@@ -573,7 +573,10 @@ describeDatabase("database organization boundaries", () => {
     await expect(
       listEmployees(client.db, { organizationId: organization.id, status: "all" }),
     ).resolves.toHaveLength(1);
-    expect(() => assertEmployeeCanPunch(terminated, "2026-08-01")).toThrow(EmployeeManagementError);
+    await expect(assertEmployedOn(client.db, terminated, "2026-07-31")).resolves.toBeUndefined();
+    await expect(assertEmployedOn(client.db, terminated, "2026-08-01")).rejects.toBeInstanceOf(
+      EmployeeManagementError,
+    );
   });
 
   it("previews valid CSV and rejects an entire employee file containing duplicates", async () => {

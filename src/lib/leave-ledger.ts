@@ -21,6 +21,8 @@ import {
   leaveTransactions,
   leaveTypes,
 } from "@/lib/db/schema";
+import { hasLeft } from "@/lib/employee-status";
+import { organizationToday } from "@/lib/organization-time";
 import { validateWorkDate } from "@/lib/work-calendar";
 
 type LedgerDatabase = Pick<AppDatabase, "execute" | "insert" | "select" | "update">;
@@ -715,11 +717,13 @@ export async function previewLeaveGrantCsv(
   input: { csv: string; organizationId: string },
 ) {
   const parsed = csvRecords(input.csv, grantImportHeaders);
+  const today = await organizationToday(db, input.organizationId);
   const [employeeRows, typeRows] = await Promise.all([
     db
       .select({
         employeeNumber: employees.employeeNumber,
         id: employees.id,
+        leftOn: employees.leftOn,
         status: employees.status,
       })
       .from(employees)
@@ -749,7 +753,11 @@ export async function previewLeaveGrantCsv(
     } catch {
       errors.push({ line, message: "付与日・有効期限をYYYY-MM-DD形式で入力してください。" });
     }
-    if (!employee || employee.status !== "active") {
+    const grantable =
+      employee &&
+      (employee.status === "active" ||
+        (employee.status === "terminated" && !hasLeft(employee, today)));
+    if (!grantable) {
       errors.push({ line, message: `在籍中の従業員 ${value.employeeNumber} が見つかりません。` });
     }
     if (!leaveType?.active || !leaveType.consumesBalance) {

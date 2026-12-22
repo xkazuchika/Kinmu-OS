@@ -141,6 +141,13 @@
       "when": 1797945857371,
       "tag": "0019_allow_returned_requests_to_continue",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797952772424,
+      "tag": "0020_user_setup_link_issued",
+      "breakpoints": true
     }
   ]
 }

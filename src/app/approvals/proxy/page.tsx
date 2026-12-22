@@ -12,10 +12,17 @@ import {
   Toast,
 } from "@/components/ui";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
-import { localDateTimeToInstant, TimeValidationError } from "@/lib/time";
+import { employeeStatusText } from "@/lib/employee-status";
+import { currentWorkDate, localDateTimeToInstant, TimeValidationError } from "@/lib/time";
 import { readJson } from "@/lib/read-json";
 
-type Employee = { displayName: string; employeeNumber: string; id: string };
+type Employee = {
+  displayName: string;
+  employeeNumber: string;
+  id: string;
+  leftOn: string | null;
+  status: "active" | "on_leave" | "scheduled" | "terminated";
+};
 type LeaveType = { active: boolean; id: string; name: string; requestable: boolean };
 type ProxyKind = "attendance" | "leave" | "overtime";
 
@@ -42,7 +49,8 @@ export default function ProxyRequestPage() {
 
   const load = useCallback(async () => {
     const [employeeResponse, leaveTypeResponse] = await Promise.all([
-      fetch("/api/employees?status=active"),
+      // Someone who left can still have days to finish before the month is closed.
+      fetch("/api/employees?status=all"),
       fetch("/api/leave/types"),
     ]);
     const employeePayload = (await employeeResponse.json()) as { employees?: Employee[] };
@@ -191,6 +199,9 @@ export default function ProxyRequestPage() {
             {employees.map((employee) => (
               <option key={employee.id} value={employee.id}>
                 {employee.employeeNumber} {employee.displayName}
+                {employee.status === "active"
+                  ? ""
+                  : `・${employeeStatusText(employee, currentWorkDate(timezone))}`}
               </option>
             ))}
           </SelectField>

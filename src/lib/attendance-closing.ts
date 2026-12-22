@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 
 import { recordAudit } from "@/lib/audit";
 import { projectOperationalAttendanceMonth } from "@/lib/attendance-operations";
@@ -128,6 +128,27 @@ export async function assertAttendanceMonthOpen(
   return state;
 }
 
+/**
+ * A started day without 退勤. A day whose punches were all deleted by a correction stays "open"
+ * in the table, but has nothing left to finish.
+ */
+export function unfinishedDayCondition(db: AttendanceClosingQueryDatabase) {
+  return and(
+    eq(attendanceDays.status, "open"),
+    exists(
+      db
+        .select({ id: attendanceEvents.id })
+        .from(attendanceEvents)
+        .where(
+          and(
+            eq(attendanceEvents.attendanceDayId, attendanceDays.id),
+            isNull(attendanceEvents.supersededByCorrectionRequestId),
+          ),
+        ),
+    ),
+  );
+}
+
 export async function inspectAttendanceMonth(
   db: AttendanceClosingQueryDatabase,
   organizationId: string,
@@ -174,7 +195,7 @@ export async function inspectAttendanceMonth(
           eq(attendanceDays.organizationId, organizationId),
           gte(attendanceDays.workDate, range.from),
           lt(attendanceDays.workDate, range.to),
-          eq(attendanceDays.status, "open"),
+          unfinishedDayCondition(db),
         ),
       ),
     db

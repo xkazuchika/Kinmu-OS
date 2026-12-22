@@ -20,7 +20,22 @@ const approver = {
   email: "approver.ui-test@example.com",
   password: "ApproverUiTest-2026!",
 };
+/** Joined last week, forgot 退勤 yesterday, and leaves in the last tests. */
+const leaver = {
+  email: `leaver.ui-test+${runId}@example.com`,
+  employeeNumber: `L-${runId}`,
+  name: `退職 予定子 ${runId}`,
+  password: "LeaverUiTest-2026!",
+};
 let loginSequence = 10;
+
+/** The organization's date, counted from today. */
+function organizationDate(offset = 0) {
+  return new Date(Date.now() + (9 + offset * 24) * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+const fitsViewport = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
 async function activate(request: APIRequestContext, setupUrl: string, password: string) {
   const token = setupUrl.split("/").at(-1);
@@ -113,7 +128,8 @@ async function prepareAccounts(request: APIRequestContext) {
         employmentType: "full_time",
         familyName: "従業員",
         givenName: "花子",
-        joinedOn: "2026-01-01",
+        // Some tests correct and close months of 2024 and 2025.
+        joinedOn: "2024-01-01",
         status: "active",
       },
     });
@@ -2268,5 +2284,210 @@ test("employee home describes today's schedule once the calendar and rule are se
     true,
   );
   await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v0111-home-320.png" });
+  expect(problems).toEqual([]);
+});
+
+test("an employee who forgot 退勤 can start today and fix yesterday", async ({ browser, page }) => {
+  const problems = collectConsoleProblems(page);
+  const [today, yesterday] = [organizationDate(), organizationDate(-1)];
+  await login(page, hrAdmin.email, hrAdmin.password);
+  const created = await page.request.post("/api/users", {
+    data: { displayName: leaver.name, email: leaver.email, role: "employee" },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const { setupUrl, user } = (await created.json()) as { setupUrl: string; user: { id: string } };
+  const { departments } = (await (await page.request.get("/api/departments")).json()) as {
+    departments: Array<{ code: string; id: string }>;
+  };
+  const record = await page.request.post("/api/employees", {
+    data: {
+      departmentId: departments.find((department) => department.code === "UI-TEST")!.id,
+      displayName: leaver.name,
+      employeeNumber: leaver.employeeNumber,
+      employmentType: "full_time",
+      familyName: "退職",
+      givenName: "予定子",
+      joinedOn: yesterday,
+      status: "active",
+    },
+  });
+  expect(record.status(), await record.text()).toBe(201);
+  const { employee: person } = (await record.json()) as { employee: { id: string } };
+  const linked = await page.request.patch(`/api/employees/${person.id}`, {
+    data: {
+      contactEmail: "",
+      displayName: leaver.name,
+      employmentType: "full_time",
+      familyName: "退職",
+      givenName: "予定子",
+      phoneNumber: "",
+      userId: user.id,
+    },
+  });
+  expect(linked.ok(), await linked.text()).toBe(true);
+  const guest = await browser.newContext();
+  await activate(guest.request, new URL(setupUrl, page.url()).href, leaver.password);
+  await guest.close();
+
+  // Yesterday was started a few minutes before midnight and never finished.
+  const correct = async (times: Array<{ time: string; type: string }>) => {
+    await login(page, leaver.email, leaver.password);
+    const sent = await page.request.post("/api/attendance/corrections", {
+      data: {
+        entries: times.map(({ time, type }) => ({
+          occurredAt: `${yesterday}T${time}:00+09:00`,
+          type,
+        })),
+        reason: "退勤忘れの検証",
+        workDate: yesterday,
+      },
+    });
+    expect(sent.status(), await sent.text()).toBe(201);
+    const { cases } = (await (await page.request.get("/api/requests")).json()) as {
+      cases: Array<{ id: string; status: string; version: number }>;
+    };
+    const item = cases.find((candidate) => candidate.status === "pending")!;
+    await login(page, hrAdmin.email, hrAdmin.password);
+    const approved = await page.request.post(`/api/approvals/cases/${item.id}`, {
+      data: { action: "approve", expectedVersion: item.version },
+    });
+    expect(approved.ok(), await approved.text()).toBe(true);
+  };
+  await correct([{ time: "23:50", type: "clock_in" }]);
+
+  await login(page, leaver.email, leaver.password);
+  await page.setViewportSize({ height: 720, width: 320 });
+  await page.goto("/");
+  const startToday = page.getByRole("button", { name: "今日の出勤を記録する" });
+  const finishYesterday = page.getByRole("button", { name: /の勤務を退勤する$/ });
+  await expect(startToday).toHaveClass(/attendance-buttons__primary/);
+  await expect(finishYesterday).toHaveClass(/attendance-buttons__secondary/);
+  await expect(page.getByText(/の勤務に退勤の記録がありません（23:50出勤）/)).toBeVisible();
+  expect(await fitsViewport(page)).toBe(true);
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v0113-forgotten-320.png" });
+
+  // A page left open past midnight looks again instead of punching the wrong day.
+  const punches: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/api/attendance/me")) {
+      punches.push(request.postData() ?? "");
+    }
+  });
+  const tomorrow = organizationDate(1);
+  await page.route("**/api/attendance/me", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json();
+    body.attendance.workDate = tomorrow;
+    await route.fulfill({ json: body, response });
+  });
+  await page.clock.setFixedTime(new Date(`${tomorrow}T09:00:00+09:00`));
+  await startToday.click();
+  await expect(page.getByText("日付が変わったため、打刻せずに")).toBeVisible();
+  expect(punches).toEqual([]);
+  await page.unrouteAll();
+  await page.clock.setFixedTime(new Date());
+  await page.reload();
+
+  await startToday.click();
+  await expect(page.getByRole("button", { name: "退勤する", exact: true })).toBeVisible();
+  expect(punches.map((body) => JSON.parse(body))).toEqual([{ type: "clock_in", workDate: today }]);
+  await expect(page.getByText(/勤務実績から修正を申請してください/)).toBeVisible();
+  await page.getByRole("link", { name: /の修正を申請する$/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/attendance/me\\?month=${yesterday.slice(0, 7)}$`));
+  await page.goto("/");
+  await page.getByRole("button", { name: "退勤する", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "退勤済み" })).toBeVisible();
+
+  await correct([
+    { time: "09:00", type: "clock_in" },
+    { time: "18:00", type: "clock_out" },
+  ]);
+  expect(problems).toEqual([]);
+});
+
+test("a termination can be registered ahead, corrected and taken back", async ({ page }) => {
+  const problems = collectConsoleProblems(page);
+  const [today, tomorrow] = [organizationDate(), organizationDate(1)];
+  await login(page, hrAdmin.email, hrAdmin.password);
+  await page.setViewportSize({ height: 720, width: 320 });
+  await page.goto("/employees");
+  await page.getByRole("link", { name: leaver.name }).click();
+  const change = async (option: string, date: string) => {
+    await page.getByLabel("変更後の状態").selectOption({ label: option });
+    await page.locator("#employee-status-date").fill(date);
+    await page.getByLabel("変更理由").fill("退職手続きの検証");
+    await page.getByRole("button", { name: "状態を変更" }).click();
+  };
+  const current = page.getByText(/^現在の状態: /);
+  await expect(current).toContainText("在籍");
+  await change("退職", tomorrow);
+  await expect(current).toContainText(`退職予定（${formatWorkDate(tomorrow)}）`);
+  expect(await fitsViewport(page)).toBe(true);
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v0113-termination-320.png" });
+
+  // Still on the list of people who work here.
+  await page.goto("/employees");
+  const row = page.getByRole("row").filter({ hasText: leaver.name });
+  await expect(row).toContainText("退職予定");
+  expect(await fitsViewport(page)).toBe(true);
+  await row.getByRole("link", { name: leaver.name }).click();
+
+  await change("在籍に戻す", tomorrow);
+  await expect(current).toHaveText("現在の状態: 在籍。");
+  await change("退職", tomorrow);
+  await expect(current).toContainText("退職予定");
+  await change("退職日を訂正", today);
+  await expect(current).toContainText(`退職予定（${formatWorkDate(today)}）`);
+  await expect(page.getByRole("table", { name: "在籍履歴" }).getByRole("row")).toHaveCount(6);
+
+  // Someone who left stays available for requests made on their behalf.
+  await page.goto("/approvals/proxy");
+  await expect(
+    page.getByLabel("対象従業員").getByRole("option", { name: new RegExp(leaver.name) }),
+  ).toHaveText(/退職予定/);
+  expect(await fitsViewport(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("a lost password is replaced through a link from HR", async ({ browser, page }) => {
+  const problems = collectConsoleProblems(page);
+  const elsewhere = await browser.newContext();
+  const oldPage = await elsewhere.newPage();
+  await login(oldPage, leaver.email, leaver.password);
+
+  await login(page, hrAdmin.email, hrAdmin.password);
+  await page.setViewportSize({ height: 720, width: 320 });
+  await page.goto("/settings/users");
+  const row = page.getByRole("row").filter({ hasText: leaver.email });
+  await row.getByRole("button", { name: "パスワード再設定" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "パスワード再設定リンクを発行" });
+  await expect(dialog).toContainText(leaver.name);
+  await dialog.getByRole("button", { name: "リンクを発行" }).click();
+  const link = page.locator("a.setup-link");
+  await expect(link).toBeInViewport();
+  await expect(link).toHaveText(/^https?:\/\/[^/]+\/activate\/[\w-]+$/);
+  expect(await fitsViewport(page)).toBe(true);
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v0113-users-320.png" });
+  const address = (await link.textContent())!;
+
+  const visitor = await browser.newContext({ viewport: { height: 720, width: 320 } });
+  const visitorPage = await visitor.newPage();
+  await visitorPage.goto(new URL(new URL(address).pathname, page.url()).href);
+  expect(await fitsViewport(visitorPage)).toBe(true);
+  await visitorPage.getByLabel("パスワード（12文字以上）").fill("LeaverReplaced-2026!");
+  await visitorPage.getByRole("button", { name: "設定してログイン" }).click();
+  await expect(visitorPage.getByRole("heading", { level: 1, name: "今日の勤怠" })).toBeVisible();
+
+  // The other device is signed out, and the old password no longer works.
+  const session = await oldPage.request.get("/api/attendance/me");
+  expect(session.status()).toBe(403);
+  const oldPassword = await elsewhere.request.post("/api/auth/login", {
+    data: { email: leaver.email, password: leaver.password },
+    headers: { "x-forwarded-for": "192.0.2.250" },
+  });
+  expect(oldPassword.ok()).toBe(false);
+  await elsewhere.close();
+  await visitor.close();
   expect(problems).toEqual([]);
 });

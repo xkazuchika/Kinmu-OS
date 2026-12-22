@@ -49,6 +49,7 @@ export default async function EmployeeDetailsPage({
     employmentType: employee.employmentType,
     familyName: employee.familyName,
     givenName: employee.givenName,
+    leftOn: employee.leftOn,
     phoneNumber: employee.phoneNumber,
     primaryDepartment: employee.primaryDepartment,
     status: employee.status,

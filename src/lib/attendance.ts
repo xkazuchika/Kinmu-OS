@@ -18,7 +18,8 @@ import {
   overtimeWorkRequests,
   organizations,
 } from "@/lib/db/schema";
-import { assertEmployeeCanPunch } from "@/lib/employees";
+import { assertEmployedOn } from "@/lib/employees";
+import { employedOn } from "@/lib/employment";
 import { calculateDailyMinutes, monthDateRange, workDateFor, type WorkDate } from "@/lib/time";
 import { findEffectiveWorkRule } from "@/lib/db/work-rules";
 import { resolveWorkSchedule } from "@/lib/work-calendar";
@@ -97,6 +98,30 @@ export async function effectiveAttendanceEvents(db: QueryDatabase, attendanceDay
       ),
     )
     .orderBy(asc(attendanceEvents.occurredAt));
+}
+
+/**
+ * Starts the record of a day. Its scheduled minutes come from the calendar, so a day off has none
+ * and all work on it is overtime; without an active calendar the work rule applies to every day.
+ */
+export async function createAttendanceDay(
+  db: QueryDatabase & MutationDatabase,
+  input: Readonly<{ employeeId: string; organizationId: string; workDate: WorkDate }>,
+) {
+  const schedule = await resolveWorkSchedule(db, input);
+  const legacyRule =
+    schedule.calendarSource === "inactive_calendar"
+      ? await findEffectiveWorkRule(db, input)
+      : undefined;
+  const [day] = await db
+    .insert(attendanceDays)
+    .values({
+      ...input,
+      scheduledMinutes: legacyRule?.dailyStandardMinutes ?? schedule.scheduledMinutes,
+      workRuleId: legacyRule?.id ?? schedule.workRuleId ?? undefined,
+    })
+    .returning();
+  return day;
 }
 
 export async function recomputeAttendanceDay(
@@ -541,10 +566,14 @@ const stateLabels: Record<PunchType | "none", string> = {
   none: "未出勤",
 };
 
+/** The longest shift a punch can end; anything longer is a forgotten punch, not work. */
+const MAX_SHIFT_MS = 24 * 60 * 60 * 1000;
+
 async function attendanceContext(db: AppDatabase, actor: SessionActor, instant: Date) {
   const [context] = await db
     .select({
-      employeeId: employees.id,
+      id: employees.id,
+      joinedOn: employees.joinedOn,
       leftOn: employees.leftOn,
       status: employees.status,
       timezone: organizations.timezone,
@@ -557,26 +586,40 @@ async function attendanceContext(db: AppDatabase, actor: SessionActor, instant: 
     .limit(1);
 
   if (!context) throw new AttendanceError("従業員情報が紐付いていません。");
-  const today = workDateFor(instant, context.timezone);
-  assertEmployeeCanPunch(context, today);
-  return { ...context, today };
+  return { ...context, today: workDateFor(instant, context.timezone) };
 }
 
-async function relevantDay(db: QueryDatabase, employeeId: string, today: string) {
-  const [openDay] = await db
+async function attendanceDayOn(db: QueryDatabase, employeeId: string, workDate: string) {
+  const [day] = await db
     .select()
     .from(attendanceDays)
-    .where(and(eq(attendanceDays.employeeId, employeeId), eq(attendanceDays.status, "open")))
+    .where(and(eq(attendanceDays.employeeId, employeeId), eq(attendanceDays.workDate, workDate)))
+    .limit(1);
+  return day;
+}
+
+/** The latest earlier day that was started and not finished, as in a night shift or a forgotten 退勤. */
+async function unfinishedDayBefore(db: QueryDatabase, employeeId: string, today: string) {
+  const [row] = await db
+    .select({ day: attendanceDays })
+    .from(attendanceDays)
+    .innerJoin(
+      attendanceEvents,
+      and(
+        eq(attendanceEvents.attendanceDayId, attendanceDays.id),
+        isNull(attendanceEvents.supersededByCorrectionRequestId),
+      ),
+    )
+    .where(
+      and(
+        eq(attendanceDays.employeeId, employeeId),
+        eq(attendanceDays.status, "open"),
+        lt(attendanceDays.workDate, today),
+      ),
+    )
     .orderBy(desc(attendanceDays.workDate))
     .limit(1);
-
-  if (openDay) return openDay;
-  const [todayDay] = await db
-    .select()
-    .from(attendanceDays)
-    .where(and(eq(attendanceDays.employeeId, employeeId), eq(attendanceDays.workDate, today)))
-    .limit(1);
-  return todayDay;
+  return row?.day;
 }
 
 async function stateForDay(db: QueryDatabase, day: typeof attendanceDays.$inferSelect | undefined) {
@@ -588,7 +631,50 @@ async function stateForDay(db: QueryDatabase, day: typeof attendanceDays.$inferS
     events,
     state: lastType,
     stateLabel: stateLabels[lastType],
-    workDate: day?.workDate,
+  };
+}
+
+function shiftExceedsLimit(events: ReadonlyArray<AttendanceEventRecord>, instant: Date) {
+  return Boolean(events[0] && instant.getTime() - events[0].occurredAt.getTime() > MAX_SHIFT_MS);
+}
+
+async function attendanceStateFor(
+  db: QueryDatabase,
+  context: Awaited<ReturnType<typeof attendanceContext>>,
+  organizationId: string,
+  instant: Date,
+) {
+  const today = await stateForDay(db, await attendanceDayOn(db, context.id, context.today));
+  const canStartToday = await employedOn(db, context, context.today);
+  const unfinished = today.events.length
+    ? undefined
+    : await unfinishedDayBefore(db, context.id, context.today);
+  let previous;
+  if (unfinished) {
+    const state = await stateForDay(db, unfinished);
+    const schedule = await resolveWorkSchedule(db, {
+      employeeId: context.id,
+      organizationId,
+      workDate: unfinished.workDate as WorkDate,
+    });
+    previous = {
+      ...state,
+      actions: shiftExceedsLimit(state.events, instant) ? [] : state.actions,
+      /** The shift is meant to end on the next day, so finishing it is the likely next step. */
+      overnight: Boolean(
+        schedule.scheduledStartTime &&
+        schedule.scheduledEndTime &&
+        schedule.scheduledEndTime <= schedule.scheduledStartTime,
+      ),
+      workDate: unfinished.workDate,
+    };
+  }
+  return {
+    ...today,
+    ...(today.events.length || canStartToday ? {} : { actions: [], stateLabel: "在籍期間外" }),
+    employeeId: context.id,
+    previous,
+    workDate: context.today,
   };
 }
 
@@ -598,30 +684,40 @@ export async function getAttendanceState(
   instant = new Date(),
 ) {
   const context = await attendanceContext(db, actor, instant);
-  const day = await relevantDay(db, context.employeeId, context.today);
-  return {
-    ...(await stateForDay(db, day)),
-    employeeId: context.employeeId,
-    workDate: day?.workDate ?? context.today,
-  };
+  return attendanceStateFor(db, context, actor.organizationId, instant);
 }
 
+/**
+ * Records a punch on today or, when `workDate` names it, on the unfinished earlier day.
+ * Without a `workDate`, 出勤 starts today and anything else continues the unfinished day.
+ */
 export async function punchAttendance(
   db: AppDatabase,
   actor: SessionActor,
-  input: { occurredAt?: Date; type: string },
+  input: { occurredAt?: Date; type: string; workDate?: string },
 ) {
   if (!attendanceEventType.enumValues.includes(input.type as PunchType)) {
     throw new AttendanceError("打刻種別が正しくありません。");
   }
+  const type = input.type as PunchType;
   const occurredAt = input.occurredAt ?? new Date();
   const context = await attendanceContext(db, actor, occurredAt);
+  const before = await attendanceStateFor(db, context, actor.organizationId, occurredAt);
+  const workDate =
+    input.workDate ??
+    (type !== "clock_in" && before.previous ? before.previous.workDate : context.today);
+  if (workDate !== context.today && workDate !== before.previous?.workDate) {
+    throw new AttendanceError(
+      "この勤務日には打刻できません。画面を更新して、対象の勤務日を確認してください。",
+    );
+  }
+  await assertEmployedOn(db, context, workDate);
 
   return db.transaction(async (transaction) => {
-    await lockAttendanceMonth(transaction, actor.organizationId, context.today.slice(0, 7));
-    await assertAttendanceMonthOpen(transaction, actor.organizationId, context.today);
+    await lockAttendanceMonth(transaction, actor.organizationId, workDate.slice(0, 7));
+    await assertAttendanceMonthOpen(transaction, actor.organizationId, workDate);
     await transaction.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext(${`${context.employeeId}:${context.today}`}))`,
+      sql`SELECT pg_advisory_xact_lock(hashtext(${`${context.id}:${workDate}`}))`,
     );
     const [fullDayLeave] = await transaction
       .select({ requestId: leaveRequests.id })
@@ -630,9 +726,9 @@ export async function punchAttendance(
       .where(
         and(
           eq(leaveRequests.organizationId, actor.organizationId),
-          eq(leaveRequests.employeeId, context.employeeId),
+          eq(leaveRequests.employeeId, context.id),
           eq(leaveRequests.status, "approved"),
-          eq(leaveRequestDays.workDate, context.today),
+          eq(leaveRequestDays.workDate, workDate),
           eq(leaveRequestDays.units, 2),
         ),
       )
@@ -640,9 +736,8 @@ export async function punchAttendance(
     if (fullDayLeave) {
       throw new AttendanceError("承認済みの全日休暇がある日は通常打刻できません。");
     }
-    let day = await relevantDay(transaction, context.employeeId, context.today);
+    let day = await attendanceDayOn(transaction, context.id, workDate);
     const state = await stateForDay(transaction, day);
-    const type = input.type as PunchType;
 
     if (!state.actions.includes(type)) {
       throw new AttendanceError(
@@ -655,36 +750,23 @@ export async function punchAttendance(
     if (latest && occurredAt <= latest.occurredAt) {
       throw new AttendanceError("直前の打刻より後の時刻を記録してください。");
     }
+    if (shiftExceedsLimit(state.events, occurredAt)) {
+      throw new AttendanceError(
+        "出勤から24時間を超えているため打刻できません。勤務実績から勤怠修正を申請してください。",
+      );
+    }
     if (!day) {
-      const schedule = await resolveWorkSchedule(transaction, {
-        employeeId: context.employeeId,
+      day = await createAttendanceDay(transaction, {
+        employeeId: context.id,
         organizationId: actor.organizationId,
-        workDate: context.today as WorkDate,
+        workDate: workDate as WorkDate,
       });
-      const legacyRule =
-        schedule.calendarSource === "inactive_calendar"
-          ? await findEffectiveWorkRule(transaction, {
-              employeeId: context.employeeId,
-              organizationId: actor.organizationId,
-              workDate: context.today as WorkDate,
-            })
-          : undefined;
-      [day] = await transaction
-        .insert(attendanceDays)
-        .values({
-          employeeId: context.employeeId,
-          organizationId: actor.organizationId,
-          scheduledMinutes: legacyRule?.dailyStandardMinutes ?? schedule.scheduledMinutes,
-          workDate: context.today,
-          workRuleId: legacyRule?.id ?? schedule.workRuleId ?? undefined,
-        })
-        .returning();
     }
     const [event] = await transaction
       .insert(attendanceEvents)
       .values({
         attendanceDayId: day.id,
-        employeeId: context.employeeId,
+        employeeId: context.id,
         occurredAt,
         organizationId: actor.organizationId,
         recordedByUserId: actor.userId,
@@ -698,17 +780,15 @@ export async function punchAttendance(
         source: attendanceEvents.source,
         type: attendanceEvents.type,
       });
-    const events = [...state.events, event];
-    await recomputeAttendanceDay(transaction, day, events);
+    await recomputeAttendanceDay(transaction, day, [...state.events, event]);
     await transaction
       .update(attendanceDays)
       .set({ revision: sql`${attendanceDays.revision} + 1`, updatedAt: new Date() })
       .where(eq(attendanceDays.id, day.id));
 
     return {
-      ...(await stateForDay(transaction, day)),
-      employeeId: context.employeeId,
-      workDate: day.workDate,
+      ...(await attendanceStateFor(transaction, context, actor.organizationId, occurredAt)),
+      recordedWorkDate: workDate,
     };
   });
 }

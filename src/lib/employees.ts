@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, isNull, ne, or } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, isNull, ne, not, or } from "drizzle-orm";
 
 import type { AppDatabase } from "@/lib/db/client";
 import {
@@ -10,7 +10,16 @@ import {
   employmentType,
   users,
 } from "@/lib/db/schema";
+import { formatWorkDate } from "@/lib/date-format";
 import { DepartmentManagementError } from "@/lib/departments";
+import {
+  activeEmployeeCondition,
+  employedOn,
+  type EmploymentPeriod,
+  employmentPeriodsByEmployee,
+  notLeftCondition,
+} from "@/lib/employment";
+import { organizationToday } from "@/lib/organization-time";
 import { addDays } from "@/lib/time";
 
 type EmployeeStatus = (typeof employeeStatus.enumValues)[number];
@@ -144,7 +153,7 @@ export async function createEmployee(
   });
 }
 
-export function listEmployees(
+export async function listEmployees(
   db: AppDatabase,
   input: { departmentId?: string; organizationId: string; query?: string; status?: string },
 ) {
@@ -153,6 +162,7 @@ export function listEmployees(
     eq(employeeDepartments.isPrimary, true),
     isNull(employeeDepartments.endedOn),
   ];
+  const today = await organizationToday(db, input.organizationId);
   const query = input.query?.trim();
 
   if (query) {
@@ -166,10 +176,14 @@ export function listEmployees(
     );
   }
   if (input.departmentId) conditions.push(eq(departments.id, input.departmentId));
-  if (employeeStatus.enumValues.includes(input.status as EmployeeStatus)) {
+  if (input.status === "active") {
+    conditions.push(activeEmployeeCondition(today));
+  } else if (input.status === "terminated") {
+    conditions.push(not(notLeftCondition(today)));
+  } else if (employeeStatus.enumValues.includes(input.status as EmployeeStatus)) {
     conditions.push(eq(employees.status, input.status as EmployeeStatus));
   } else if (input.status !== "all") {
-    conditions.push(ne(employees.status, "terminated"));
+    conditions.push(notLeftCondition(today));
   }
 
   return db
@@ -183,6 +197,7 @@ export function listEmployees(
       givenName: employees.givenName,
       id: employees.id,
       joinedOn: employees.joinedOn,
+      leftOn: employees.leftOn,
       status: employees.status,
     })
     .from(employees)
@@ -231,7 +246,7 @@ export async function getEmployeeDetails(
     })
     .from(employeeStatusHistory)
     .where(eq(employeeStatusHistory.employeeId, employee.id))
-    .orderBy(desc(employeeStatusHistory.effectiveOn));
+    .orderBy(desc(employeeStatusHistory.createdAt), desc(employeeStatusHistory.effectiveOn));
 
   return { ...employee, primaryDepartment, statusHistory };
 }
@@ -427,8 +442,28 @@ const allowedStatusTransitions: Record<EmployeeStatus, ReadonlySet<EmployeeStatu
   active: new Set(["on_leave", "terminated"]),
   on_leave: new Set(["active", "terminated"]),
   scheduled: new Set(["active", "terminated"]),
-  terminated: new Set(),
+  // Back to active takes a termination back or rehires; terminated again corrects the date.
+  terminated: new Set(["active", "terminated"]),
 };
+
+/** The first date a change may take effect on, given what is already recorded. */
+function earliestStatusDate(
+  periods: readonly EmploymentPeriod[],
+  employee: Pick<typeof employees.$inferSelect, "leftOn" | "status">,
+  nextStatus: EmployeeStatus,
+): string | undefined {
+  const current = periods.at(-1);
+  if (!current) return undefined;
+  if (employee.status === "terminated") {
+    return nextStatus === "terminated"
+      ? periods.at(-2)?.from
+      : (employee.leftOn ?? addDays(current.from, -1));
+  }
+  // Someone can start, or leave, on the very day the current status began.
+  return employee.status === "scheduled" || nextStatus === "terminated"
+    ? current.from
+    : addDays(current.from, 1);
+}
 
 export async function changeEmployeeStatus(
   db: AppDatabase,
@@ -453,27 +488,30 @@ export async function changeEmployeeStatus(
       .where(
         and(eq(employees.id, input.employeeId), eq(employees.organizationId, input.organizationId)),
       )
-      .limit(1);
+      .limit(1)
+      .for("update");
 
     if (!employee) throw new EmployeeManagementError("従業員が見つかりません。");
     const nextStatus = input.status as EmployeeStatus;
     if (!allowedStatusTransitions[employee.status].has(nextStatus)) {
       throw new EmployeeManagementError("この在籍状態への変更はできません。");
     }
-    const [latestHistory] = await transaction
-      .select({ effectiveOn: employeeStatusHistory.effectiveOn })
-      .from(employeeStatusHistory)
-      .where(eq(employeeStatusHistory.employeeId, employee.id))
-      .orderBy(desc(employeeStatusHistory.effectiveOn))
-      .limit(1);
-    if (latestHistory && effectiveOn <= latestHistory.effectiveOn) {
-      throw new EmployeeManagementError("適用日は直前の在籍状態より後の日付にしてください。");
+    const periods =
+      (await employmentPeriodsByEmployee(transaction, [employee.id])).get(employee.id) ?? [];
+    const earliest = earliestStatusDate(periods, employee, nextStatus);
+    if (earliest && effectiveOn < earliest) {
+      throw new EmployeeManagementError(
+        `適用日は${formatWorkDate(earliest)}以後の日付にしてください。`,
+      );
+    }
+    if (nextStatus === employee.status && effectiveOn === employee.leftOn) {
+      throw new EmployeeManagementError("退職日が変わっていません。");
     }
 
     const [updated] = await transaction
       .update(employees)
       .set({
-        leftOn: nextStatus === "terminated" ? effectiveOn : employee.leftOn,
+        leftOn: nextStatus === "terminated" ? effectiveOn : null,
         status: nextStatus,
         updatedAt: new Date(),
       })
@@ -490,16 +528,17 @@ export async function changeEmployeeStatus(
   });
 }
 
-export function assertEmployeeCanPunch(
-  employee: Pick<typeof employees.$inferSelect, "leftOn" | "status">,
+/** Punches and requests are allowed for the days the employee worked here, whatever they are now. */
+export async function assertEmployedOn(
+  db: Pick<AppDatabase, "select">,
+  employee: Pick<typeof employees.$inferSelect, "id" | "joinedOn" | "leftOn" | "status">,
   workDate: string,
 ) {
   validDate(workDate, "勤務日");
-
-  if (employee.status === "terminated" || (employee.leftOn && workDate > employee.leftOn)) {
-    throw new EmployeeManagementError("退職日後は打刻できません。");
-  }
-  if (employee.status !== "active") {
-    throw new EmployeeManagementError("在籍中の従業員だけが打刻できます。");
-  }
+  if (await employedOn(db, employee, workDate)) return;
+  throw new EmployeeManagementError(
+    employee.leftOn && workDate > employee.leftOn
+      ? "退職日後の勤務日は打刻・申請できません。"
+      : "この勤務日は在籍期間外です。在籍状態と適用日を管理者へ確認してください。",
+  );
 }

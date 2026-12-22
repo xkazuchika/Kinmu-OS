@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 import { approvalCaseStatuses } from "@/lib/approval-types";
 import { recordAudit } from "@/lib/audit";
@@ -11,6 +11,7 @@ import {
   syncApprovalCaseStatus,
 } from "@/lib/approval-cases";
 import {
+  createAttendanceDay,
   effectiveAttendanceEvents,
   recomputeAttendanceDay,
   validateAttendanceEventSequence,
@@ -33,8 +34,7 @@ import {
   organizations,
   users,
 } from "@/lib/db/schema";
-import { findEffectiveWorkRule } from "@/lib/db/work-rules";
-import { assertEmployeeCanPunch } from "@/lib/employees";
+import { assertEmployedOn } from "@/lib/employees";
 import { workDateFor, type WorkDate } from "@/lib/time";
 import { assertAttendanceMonthOpen, lockAttendanceMonth } from "@/lib/attendance-closing";
 
@@ -109,10 +109,32 @@ function parseRequestedEntries(
   return entries;
 }
 
+/** A day that already has punches can be corrected even if it lies outside the employment. */
+async function assertCorrectable(
+  db: AppDatabase,
+  employee: Parameters<typeof assertEmployedOn>[1],
+  workDate: WorkDate,
+) {
+  const [punch] = await db
+    .select({ id: attendanceEvents.id })
+    .from(attendanceEvents)
+    .innerJoin(attendanceDays, eq(attendanceDays.id, attendanceEvents.attendanceDayId))
+    .where(
+      and(
+        eq(attendanceDays.employeeId, employee.id),
+        eq(attendanceDays.workDate, workDate),
+        isNull(attendanceEvents.supersededByCorrectionRequestId),
+      ),
+    )
+    .limit(1);
+  if (!punch) await assertEmployedOn(db, employee, workDate);
+}
+
 async function employeeContextForActor(db: AppDatabase, actor: SessionActor, workDate: WorkDate) {
   const [context] = await db
     .select({
-      employeeId: employees.id,
+      id: employees.id,
+      joinedOn: employees.joinedOn,
       leftOn: employees.leftOn,
       status: employees.status,
       timezone: organizations.timezone,
@@ -124,8 +146,8 @@ async function employeeContextForActor(db: AppDatabase, actor: SessionActor, wor
     )
     .limit(1);
   if (!context) throw new AuthorizationError("従業員情報が紐付いていません。");
-  assertEmployeeCanPunch(context, workDate);
-  return context;
+  await assertCorrectable(db, context, workDate);
+  return { employeeId: context.id, timezone: context.timezone };
 }
 
 async function employeeContextForTarget(
@@ -137,7 +159,8 @@ async function employeeContextForTarget(
   requirePermission(actor, "approvals:manage");
   const [context] = await db
     .select({
-      employeeId: employees.id,
+      id: employees.id,
+      joinedOn: employees.joinedOn,
       leftOn: employees.leftOn,
       status: employees.status,
       timezone: organizations.timezone,
@@ -147,8 +170,8 @@ async function employeeContextForTarget(
     .where(and(eq(employees.id, employeeId), eq(employees.organizationId, actor.organizationId)))
     .limit(1);
   if (!context) throw new AuthorizationError();
-  assertEmployeeCanPunch(context, workDate);
-  return context;
+  await assertCorrectable(db, context, workDate);
+  return { employeeId: context.id, timezone: context.timezone };
 }
 
 function eventSignature(events: ReadonlyArray<{ occurredAt: Date; type: PunchType }>) {
@@ -839,21 +862,11 @@ export async function reviewAttendanceCorrection(
       organization.timezone,
     );
     if (!day) {
-      const rule = await findEffectiveWorkRule(transaction, {
+      day = await createAttendanceDay(transaction, {
         employeeId: detail.request.employeeId,
         organizationId: actor.organizationId,
         workDate: detail.request.workDate as WorkDate,
       });
-      [day] = await transaction
-        .insert(attendanceDays)
-        .values({
-          employeeId: detail.request.employeeId,
-          organizationId: actor.organizationId,
-          scheduledMinutes: rule?.dailyStandardMinutes ?? 0,
-          workDate: detail.request.workDate,
-          workRuleId: rule?.id,
-        })
-        .returning();
     }
     await transaction
       .update(attendanceEvents)

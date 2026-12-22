@@ -77,15 +77,10 @@ async function employeeForActor(db: LeaveQueryDatabase, actor: SessionActor) {
     .select()
     .from(employees)
     .where(
-      and(
-        eq(employees.organizationId, actor.organizationId),
-        eq(employees.userId, actor.userId),
-        eq(employees.status, "active"),
-      ),
+      and(eq(employees.organizationId, actor.organizationId), eq(employees.userId, actor.userId)),
     )
     .limit(1);
-  if (!employee)
-    throw new LeaveRequestValidationError("在籍中の従業員情報を確認できませんでした。");
+  if (!employee) throw new LeaveRequestValidationError("従業員情報を確認できませんでした。");
   return employee;
 }
 
@@ -94,13 +89,7 @@ async function employeeForTarget(db: LeaveQueryDatabase, actor: SessionActor, em
   const [employee] = await db
     .select()
     .from(employees)
-    .where(
-      and(
-        eq(employees.id, employeeId),
-        eq(employees.organizationId, actor.organizationId),
-        eq(employees.status, "active"),
-      ),
-    )
+    .where(and(eq(employees.id, employeeId), eq(employees.organizationId, actor.organizationId)))
     .limit(1);
   if (!employee) throw new AuthorizationError();
   return employee;
@@ -170,6 +159,9 @@ export async function previewLeaveRequest(
       workDate,
     })),
   );
+  if (schedules.every(({ schedule }) => schedule.calendarSource === "not_employed")) {
+    throw new LeaveRequestValidationError("対象期間は在籍期間外です。");
+  }
   const included = schedules
     .filter(({ schedule }) => schedule.dayKind === "workday")
     .map(({ schedule, workDate }) => ({

@@ -144,6 +144,12 @@ export function formatDayOfMonth(workDate: string): string {
   return parts ? `${parts.day}日(${weekday(parts.year, parts.month, parts.day)})` : workDate;
 }
 
+/** "12月21日" for a work date close to today, where the year goes without saying. */
+export function formatMonthDay(workDate: string): string {
+  const [, month, day] = workDate.split("-").map(Number);
+  return `${month}月${day}日`;
+}
+
 /** "2026年12月21日(月)〜2026年12月23日(水)"; a single day when both ends match. */
 export function formatWorkDateRange(startDate: string, endDate: string): string {
   if (startDate === endDate) return formatWorkDate(startDate);

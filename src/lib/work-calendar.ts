@@ -11,13 +11,14 @@ import type { AppDatabase } from "@/lib/db/client";
 import {
   attendanceMonthPeriods,
   employees,
-  employeeStatusHistory,
   importBatches,
   organizations,
   workCalendarDateExceptions,
   workCalendarPatterns,
 } from "@/lib/db/schema";
 import { findEffectiveWorkRule } from "@/lib/db/work-rules";
+import { activeEmployeeCondition, employedOn } from "@/lib/employment";
+import { organizationToday } from "@/lib/organization-time";
 import type { WorkDate } from "@/lib/time";
 
 export type CalendarDayKind = "non_workday" | "workday";
@@ -93,6 +94,7 @@ export async function resolveWorkSchedule(
   const workDate = validateWorkDate(input.workDate);
   const [employee] = await db
     .select({
+      id: employees.id,
       joinedOn: employees.joinedOn,
       leftOn: employees.leftOn,
       organizationId: employees.organizationId,
@@ -110,24 +112,7 @@ export async function resolveWorkSchedule(
     throw new WorkCalendarValidationError("従業員を確認できませんでした。");
   }
 
-  const [historicalStatus] = await db
-    .select({ status: employeeStatusHistory.status })
-    .from(employeeStatusHistory)
-    .where(
-      and(
-        eq(employeeStatusHistory.employeeId, input.employeeId),
-        lte(employeeStatusHistory.effectiveOn, workDate),
-      ),
-    )
-    .orderBy(desc(employeeStatusHistory.effectiveOn), desc(employeeStatusHistory.createdAt))
-    .limit(1);
-  const status = historicalStatus?.status ?? employee.status;
-  const employed =
-    status === "active" &&
-    (!employee.joinedOn || employee.joinedOn <= workDate) &&
-    (!employee.leftOn || employee.leftOn >= workDate);
-
-  if (!employed) {
+  if (!(await employedOn(db, employee, workDate))) {
     return {
       calendarLabel: "在籍期間外",
       calendarSource: "not_employed",
@@ -242,10 +227,11 @@ export async function getCalendarActivationPreview(
     )
     .limit(1);
   if (!pattern) throw new WorkCalendarValidationError("有効化できるドラフトがありません。");
+  const today = await organizationToday(db, actor.organizationId);
   const [{ employeeCount }] = await db
     .select({ employeeCount: sql<number>`count(*)::int` })
     .from(employees)
-    .where(and(eq(employees.organizationId, actor.organizationId), eq(employees.status, "active")));
+    .where(and(eq(employees.organizationId, actor.organizationId), activeEmployeeCondition(today)));
   const [closedPeriod] = await db
     .select({ currentRevision: attendanceMonthPeriods.currentRevision })
     .from(attendanceMonthPeriods)

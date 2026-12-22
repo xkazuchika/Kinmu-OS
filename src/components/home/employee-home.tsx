@@ -1,7 +1,8 @@
 import Link from "next/link";
 
 import { ActionItemsPanel } from "@/components/action-items-panel";
-import { AttendancePanel, type AttendanceState } from "@/components/attendance-panel";
+import { AttendancePanel } from "@/components/attendance-panel";
+import { type AttendanceState, currentShift } from "@/lib/attendance-shift";
 import { ClockIcon, ReportIcon } from "@/components/icons";
 import { TodayScheduleSummary } from "@/components/home/today-schedule";
 import { EmptyState, PageHeader } from "@/components/ui";
@@ -56,7 +57,11 @@ export function EmployeeHome({
 }) {
   return (
     <main className="employee-home">
-      <PageHeader context={dateLabel} status={attendance.stateLabel} title="今日の勤怠">
+      <PageHeader
+        context={dateLabel}
+        status={currentShift(attendance).stateLabel}
+        title="今日の勤怠"
+      >
         現在の状態を確認し、次の打刻を記録します。
       </PageHeader>
       <AttendancePanel initialState={attendance} />

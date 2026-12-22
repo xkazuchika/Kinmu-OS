@@ -141,25 +141,21 @@ export function plannedOvertimeRange(
   };
 }
 
-async function activeEmployeeForActor(db: OvertimeQueryDatabase, actor: SessionActor) {
+async function employeeForActor(db: OvertimeQueryDatabase, actor: SessionActor) {
   const [employee] = await db
     .select()
     .from(employees)
     .where(
-      and(
-        eq(employees.organizationId, actor.organizationId),
-        eq(employees.userId, actor.userId),
-        eq(employees.status, "active"),
-      ),
+      and(eq(employees.organizationId, actor.organizationId), eq(employees.userId, actor.userId)),
     )
     .limit(1);
   if (!employee) {
-    throw new OvertimeRequestValidationError("在籍中の従業員情報を確認できませんでした。");
+    throw new OvertimeRequestValidationError("従業員情報を確認できませんでした。");
   }
   return employee;
 }
 
-async function activeEmployeeForTarget(
+async function employeeForTarget(
   db: OvertimeQueryDatabase,
   actor: SessionActor,
   employeeId: string,
@@ -168,16 +164,10 @@ async function activeEmployeeForTarget(
   const [employee] = await db
     .select()
     .from(employees)
-    .where(
-      and(
-        eq(employees.id, employeeId),
-        eq(employees.organizationId, actor.organizationId),
-        eq(employees.status, "active"),
-      ),
-    )
+    .where(and(eq(employees.id, employeeId), eq(employees.organizationId, actor.organizationId)))
     .limit(1);
   if (!employee) {
-    throw new OvertimeRequestValidationError("在籍中の対象従業員を確認できませんでした。");
+    throw new OvertimeRequestValidationError("対象従業員を確認できませんでした。");
   }
   return employee;
 }
@@ -284,8 +274,8 @@ export async function previewOvertimeWorkRequest(
   }>,
 ) {
   const employee = input.employeeId
-    ? await activeEmployeeForTarget(db, actor, input.employeeId)
-    : await activeEmployeeForActor(db, actor);
+    ? await employeeForTarget(db, actor, input.employeeId)
+    : await employeeForActor(db, actor);
   return {
     employee,
     ...(await buildOvertimePreview(db, {
@@ -343,8 +333,8 @@ export async function createOvertimeWorkRequest(
     await lockAttendanceMonth(transaction, actor.organizationId, workDate.slice(0, 7));
     await assertAttendanceMonthOpen(transaction, actor.organizationId, workDate);
     const employee = input.employeeId
-      ? await activeEmployeeForTarget(transaction, actor, input.employeeId)
-      : await activeEmployeeForActor(transaction, actor);
+      ? await employeeForTarget(transaction, actor, input.employeeId)
+      : await employeeForActor(transaction, actor);
     await transaction.execute(
       sql`SELECT pg_advisory_xact_lock(hashtext(${`${employee.id}:${workDate}:overtime`}))`,
     );
@@ -472,12 +462,8 @@ export async function resubmitOvertimeWorkRequest(
     await assertAttendanceMonthOpen(transaction, actor.organizationId, workDate);
     const employee =
       selfAccess.targetEmployeeUserId === actor.userId
-        ? await activeEmployeeForActor(transaction, actor)
-        : await activeEmployeeForTarget(
-            transaction,
-            actor,
-            selfAccess.approvalCase.targetEmployeeId,
-          );
+        ? await employeeForActor(transaction, actor)
+        : await employeeForTarget(transaction, actor, selfAccess.approvalCase.targetEmployeeId);
     await transaction.execute(
       sql`SELECT pg_advisory_xact_lock(hashtext(${`${employee.id}:${workDate}:overtime`}))`,
     );
@@ -585,7 +571,7 @@ export async function listOwnOvertimeWorkRequests(
     to?: string;
   }> = {},
 ) {
-  const employee = await activeEmployeeForActor(db, actor);
+  const employee = await employeeForActor(db, actor);
   const conditions = [
     eq(overtimeWorkRequests.organizationId, actor.organizationId),
     eq(overtimeWorkRequests.employeeId, employee.id),
@@ -804,26 +790,13 @@ export async function getOvertimeReviewDetail(
   return { conflicts, punches, request, schedule };
 }
 
-async function validateReviewState(
+/** What an approval relies on. A request that no longer holds up can still be rejected. */
+async function assertApprovable(
   db: OvertimeQueryDatabase,
   actor: SessionActor,
   request: typeof overtimeWorkRequests.$inferSelect,
 ) {
-  if (request.requestedByUserId === actor.userId) {
-    throw new OvertimeRequestValidationError("自分の申請は審査できません。");
-  }
-  const [employee, policy, schedule] = await Promise.all([
-    db
-      .select({ status: employees.status })
-      .from(employees)
-      .where(
-        and(
-          eq(employees.id, request.employeeId),
-          eq(employees.organizationId, actor.organizationId),
-        ),
-      )
-      .limit(1)
-      .then((rows) => rows[0]),
+  const [policy, schedule] = await Promise.all([
     effectiveOvertimePolicy(db, actor.organizationId, request.workDate),
     resolveWorkSchedule(db, {
       employeeId: request.employeeId,
@@ -831,18 +804,20 @@ async function validateReviewState(
       workDate: request.workDate as WorkDate,
     }),
   ]);
-  if (!employee || employee.status !== "active") {
-    throw new OvertimeRequestValidationError("申請者の在籍状態を確認してください。");
+  if (schedule.calendarSource === "not_employed") {
+    throw new OvertimeRequestValidationError(
+      "対象の勤務日は在籍期間外のため承認できません。理由を添えて却下してください。",
+    );
   }
   if (!policy || policy.id !== request.policyId) {
     throw new OvertimeRequestValidationError(
-      "申請後にポリシーが変更されています。申請者へ取消と再申請を依頼してください。",
+      "申請後にポリシーが変更されています。差し戻すか却下して、再申請を依頼してください。",
     );
   }
   const currentKind = schedule.dayKind === "workday" ? "overtime" : "holiday_work";
   if (schedule.calendarSource === "inactive_calendar" || currentKind !== request.kind) {
     throw new OvertimeRequestValidationError(
-      "申請後に勤務カレンダーが変更されています。申請者へ取消と再申請を依頼してください。",
+      "申請後に勤務カレンダーが変更されています。差し戻すか却下して、再申請を依頼してください。",
     );
   }
   const duplicate = await overlappingRequest(db, {
@@ -907,7 +882,10 @@ async function reviewOvertimeRequest(
       throw new OvertimeRequestConflictError();
     }
     await assertAttendanceMonthOpen(transaction, actor.organizationId, request.workDate);
-    await validateReviewState(transaction, actor, request);
+    if (request.requestedByUserId === actor.userId) {
+      throw new OvertimeRequestValidationError("自分の申請は審査できません。");
+    }
+    if (input.action === "approve") await assertApprovable(transaction, actor, request);
     const [reviewed] = await transaction
       .update(overtimeWorkRequests)
       .set({

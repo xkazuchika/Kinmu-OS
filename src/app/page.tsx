@@ -6,7 +6,8 @@ import { EmployeeHome, type EmployeeMonth } from "@/components/home/employee-hom
 import { ManagementHome } from "@/components/home/management-home";
 import { PublicLanding } from "@/components/home/public-landing";
 import { shellSessionForToken, SESSION_COOKIE_NAME } from "@/lib/auth";
-import { getAttendanceState, getMonthlyAttendance, type PunchType } from "@/lib/attendance";
+import type { AttendanceState } from "@/lib/attendance-shift";
+import { getAttendanceState, getMonthlyAttendance } from "@/lib/attendance";
 import { formatDate } from "@/lib/date-format";
 import { currentMonth, currentWorkDate } from "@/lib/time";
 import { getDatabase } from "@/lib/db/client";
@@ -49,23 +50,24 @@ export default async function HomePage() {
       )
       .limit(1);
     const dateLabel = formatDate(new Date(), actor.organizationTimezone);
-    let attendance: {
-      actions: PunchType[];
-      events: Array<{ occurredAt: string; type: PunchType }>;
-      stateLabel: string;
-      workDate: string;
-    } = { actions: ["clock_in"], events: [], stateLabel: "未出勤", workDate: "" };
+    let attendance: AttendanceState = { actions: ["clock_in"], stateLabel: "未出勤" };
     let month: EmployeeMonth | undefined;
     let schedule: TodaySchedule | undefined;
     const today = currentWorkDate(actor.organizationTimezone);
     try {
       const state = await getAttendanceState(database, actor);
+      const timeCard = (events: typeof state.events) =>
+        events.map((event) => ({ occurredAt: event.occurredAt.toISOString(), type: event.type }));
       attendance = {
         actions: state.actions,
-        events: state.events.map((event) => ({
-          occurredAt: event.occurredAt.toISOString(),
-          type: event.type,
-        })),
+        events: timeCard(state.events),
+        previous: state.previous && {
+          actions: state.previous.actions,
+          events: timeCard(state.previous.events),
+          overnight: state.previous.overnight,
+          stateLabel: state.previous.stateLabel,
+          workDate: state.previous.workDate,
+        },
         stateLabel: state.stateLabel,
         workDate: state.workDate,
       };

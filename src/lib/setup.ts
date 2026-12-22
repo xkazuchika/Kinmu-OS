@@ -1,19 +1,11 @@
-import { createHash, randomBytes } from "node:crypto";
-
 import { sql } from "drizzle-orm";
 
 import type { AppDatabase } from "@/lib/db/client";
-import {
-  initialSetupLinks,
-  organizations,
-  payrollExportProfiles,
-  users,
-  workCalendarPatterns,
-} from "@/lib/db/schema";
+import { organizations, payrollExportProfiles, users, workCalendarPatterns } from "@/lib/db/schema";
 import { DEFAULT_PAYROLL_EXPORT_PROFILE_CONFIG } from "@/lib/payroll-export-profile";
 import { currentWorkDate, TimeValidationError, validateOrganizationTimezone } from "@/lib/time";
+import { issueSetupLink } from "@/lib/users";
 
-const SETUP_LINK_LIFETIME_MS = 48 * 60 * 60 * 1000;
 const SETUP_LOCK_ID = 803_110;
 
 export class InitialSetupError extends Error {
@@ -108,16 +100,6 @@ export async function initializeOrganization(db: AppDatabase, input: InitialSetu
       organizationId: organization.id,
       updatedByUserId: owner.id,
     });
-    const token = randomBytes(32).toString("base64url");
-    const tokenHash = createHash("sha256").update(token).digest("hex");
-
-    await transaction.insert(initialSetupLinks).values({
-      expiresAt: new Date(Date.now() + SETUP_LINK_LIFETIME_MS),
-      organizationId: organization.id,
-      tokenHash,
-      userId: owner.id,
-    });
-
-    return { setupToken: token };
+    return { setupToken: await issueSetupLink(transaction, owner) };
   });
 }

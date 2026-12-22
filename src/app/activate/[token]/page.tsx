@@ -38,8 +38,8 @@ export default function ActivatePage({ params }: { params: Promise<{ token: stri
 
   return (
     <AuthShell
-      description="招待されたアカウントを有効にするため、ログイン用のパスワードを登録します。"
-      eyebrow="アカウントの有効化"
+      description="ログイン用のパスワードを設定します。再設定の場合は、以前のパスワードとログイン中の端末が使えなくなります。"
+      eyebrow="アカウントの設定"
       title="パスワードを設定"
     >
       <form className="auth-form" onSubmit={submit}>

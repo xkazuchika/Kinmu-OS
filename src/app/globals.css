@@ -1548,6 +1548,19 @@ a:hover {
   margin-top: calc(var(--space-4) * -1 + var(--space-1));
 }
 
+.attendance-unfinished {
+  border-left: 3px solid var(--color-danger);
+  display: grid;
+  gap: var(--space-2);
+  padding-left: var(--space-3);
+}
+
+.attendance-unfinished a {
+  align-items: center;
+  display: inline-flex;
+  min-height: 2.75rem;
+}
+
 .time-card {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -1638,6 +1651,18 @@ a:hover {
   grid-template-columns: 5.5rem minmax(0, 1fr) auto;
   min-height: 2.75rem;
   padding: var(--space-2) 0;
+}
+
+.recent-days__times {
+  white-space: nowrap;
+}
+
+/* Too narrow for the date, both times and a note: the note takes a line of its own. */
+@media (max-width: 30rem) {
+  .recent-days li[data-state="attention"] .recent-days__note {
+    grid-column: 2 / -1;
+    text-align: left;
+  }
 }
 
 .recent-days__note {
@@ -5316,6 +5341,10 @@ a:hover {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
+}
+
+.setup-link {
+  overflow-wrap: anywhere;
 }
 
 .approval-proxy-form {

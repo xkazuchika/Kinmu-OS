@@ -10,6 +10,7 @@ import { recordAudit } from "@/lib/audit";
 import { getDatabase } from "@/lib/db/client";
 import { users } from "@/lib/db/schema";
 import {
+  LastOwnerError,
   type ManagedUserRole,
   setUserEnabled,
   setUserRole,
@@ -87,6 +88,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ userI
   } catch (error) {
     if (error instanceof AuthorizationError) {
       return Response.json({ error: error.message }, { status: 403 });
+    }
+
+    if (error instanceof LastOwnerError) {
+      return Response.json({ error: error.message }, { status: 409 });
     }
 
     if (error instanceof UserManagementError) {

@@ -24,24 +24,29 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const body = (await request.json()) as Partial<{ type: string }>;
+  const body = (await request.json()) as Partial<{ type: string; workDate: string }>;
   try {
     const database = getDatabase();
     const actor = await requireActor(database, request);
     requirePermission(actor, "self:write");
-    const attendance = await punchAttendance(database, actor, { type: body.type ?? "" });
+    const attendance = await punchAttendance(database, actor, {
+      type: body.type ?? "",
+      workDate: body.workDate,
+    });
     await recordAudit(database, {
       action: "attendance_punched",
       actorUserId: actor.userId,
       entityId: attendance.employeeId,
       entityType: "attendance",
-      metadata: { type: body.type, workDate: attendance.workDate },
+      metadata: { type: body.type, workDate: attendance.recordedWorkDate },
       organizationId: actor.organizationId,
     });
     return Response.json({ attendance });
   } catch (error) {
     if (error instanceof AuthorizationError)
       return Response.json({ error: error.message }, { status: 403 });
+    if (error instanceof AttendanceClosingConflictError)
+      return Response.json({ error: error.message }, { status: 409 });
     if (error instanceof AttendanceError || error instanceof EmployeeManagementError)
       return Response.json({ error: error.message }, { status: 422 });
     console.error("Could not punch attendance.", error);

@@ -11,6 +11,8 @@ import {
   overtimeRequestPolicies,
   overtimeWorkRequests,
 } from "@/lib/db/schema";
+import { activeEmployeeCondition } from "@/lib/employment";
+import { organizationToday } from "@/lib/organization-time";
 import { workDateFor } from "@/lib/time";
 import { validateWorkDate } from "@/lib/work-calendar";
 
@@ -223,12 +225,13 @@ export async function previewOvertimePolicyActivation(
     .limit(1);
   if (!policy)
     throw new OvertimePolicyValidationError("有効化するドラフトを確認できませんでした。");
+  const today = await organizationToday(db, actor.organizationId);
   const [[employeesAffected], [requestsAffected], closedPeriods] = await Promise.all([
     db
       .select({ value: count() })
       .from(employees)
       .where(
-        and(eq(employees.organizationId, actor.organizationId), eq(employees.status, "active")),
+        and(eq(employees.organizationId, actor.organizationId), activeEmployeeCondition(today)),
       ),
     db
       .select({ value: count() })

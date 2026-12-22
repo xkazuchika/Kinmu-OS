@@ -1,0 +1,1 @@
+ALTER TYPE "public"."audit_action" ADD VALUE 'user_setup_link_issued' BEFORE 'department_changed';

@@ -145,6 +145,7 @@ export const auditAction = pgEnum("audit_action", [
   "user_disabled",
   "user_enabled",
   "role_changed",
+  "user_setup_link_issued",
   "department_changed",
   "employee_created",
   "employee_updated",

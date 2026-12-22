@@ -8,7 +8,6 @@ import {
   attendanceEvents,
   dailyAttendanceSummaries,
   employees,
-  employeeStatusHistory,
   leaveRequestDays,
   leaveRequests,
   organizations,
@@ -16,6 +15,7 @@ import {
   workCalendarPatterns,
   workRules,
 } from "@/lib/db/schema";
+import { employmentPeriodsByEmployee, isEmployedOn } from "@/lib/employment";
 import { overtimeReconciliationsForMonth } from "@/lib/overtime-reconciliation";
 import { addDays } from "@/lib/time";
 
@@ -102,7 +102,7 @@ export async function projectOperationalAttendanceMonth(
 
   const [
     organizationRows,
-    histories,
+    periodsByEmployee,
     patterns,
     exceptions,
     rules,
@@ -116,16 +116,7 @@ export async function projectOperationalAttendanceMonth(
       .from(organizations)
       .where(eq(organizations.id, input.organizationId))
       .limit(1),
-    db
-      .select()
-      .from(employeeStatusHistory)
-      .where(
-        and(
-          inArray(employeeStatusHistory.employeeId, employeeIds),
-          lt(employeeStatusHistory.effectiveOn, range.to),
-        ),
-      )
-      .orderBy(asc(employeeStatusHistory.effectiveOn), asc(employeeStatusHistory.createdAt)),
+    employmentPeriodsByEmployee(db, employeeIds),
     db
       .select()
       .from(workCalendarPatterns)
@@ -235,12 +226,6 @@ export async function projectOperationalAttendanceMonth(
   ]);
   if (!organizationRows[0]) return [];
 
-  const historiesByEmployee = new Map<string, typeof histories>();
-  for (const history of histories) {
-    const rows = historiesByEmployee.get(history.employeeId) ?? [];
-    rows.push(history);
-    historiesByEmployee.set(history.employeeId, rows);
-  }
   const exceptionsByKey = new Map(
     exceptions.map((exception) => [
       `${exception.employeeId ?? "company"}:${exception.calendarDate}`,
@@ -260,15 +245,12 @@ export async function projectOperationalAttendanceMonth(
       const attendance = dayByKey.get(`${employee.id}:${workDate}`);
       const leave = leaveByKey.get(`${employee.id}:${workDate}`);
       const absence = absenceByKey.get(`${employee.id}:${workDate}`);
-      const latestHistory = (historiesByEmployee.get(employee.id) ?? [])
-        .filter((history) => history.effectiveOn <= workDate)
-        .at(-1);
-      const status = latestHistory?.status ?? employee.status;
-      const employed =
-        status === "active" &&
-        (!employee.joinedOn || employee.joinedOn <= workDate) &&
-        (!employee.leftOn || employee.leftOn >= workDate);
-      if (!employed && (pattern || (!attendance && !leave && !absence))) continue;
+      const eventCount = attendance ? (eventCountByDay.get(attendance.id) ?? 0) : 0;
+      const employed = isEmployedOn(employee, periodsByEmployee.get(employee.id) ?? [], workDate);
+      // Punches are facts: a day that has some is never left out of the month.
+      if (!employed && eventCount === 0 && (pattern || (!attendance && !leave && !absence))) {
+        continue;
+      }
       const employeeException = exceptionsByKey.get(`${employee.id}:${workDate}`);
       const companyException = exceptionsByKey.get(`company:${workDate}`);
       const exception = employeeException ?? companyException;
@@ -297,7 +279,6 @@ export async function projectOperationalAttendanceMonth(
       const workRule =
         matchingRules.filter((rule) => rule.employeeId === employee.id).at(-1) ??
         matchingRules.filter((rule) => rule.employeeId === null).at(-1);
-      const eventCount = attendance ? (eventCountByDay.get(attendance.id) ?? 0) : 0;
       if (!pattern && !attendance && !leave && !absence) continue;
 
       const completed = attendance?.status === "complete";

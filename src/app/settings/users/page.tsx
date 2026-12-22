@@ -33,6 +33,15 @@ import {
 
 type User = AdminUser;
 
+function linkActionTitle(user: User) {
+  return user.status === "active" ? "パスワード再設定リンクを発行" : "設定リンクを再発行";
+}
+
+/** The link appears above a list that can be long. */
+function revealSetupLink(node: HTMLElement | null) {
+  node?.scrollIntoView({ block: "center" });
+}
+
 export default function UsersSettingsPage() {
   const [error, setError] = useState<string>();
   const [pendingAction, setPendingAction] = useState<{
@@ -45,7 +54,8 @@ export default function UsersSettingsPage() {
   const roleTriggerRef = useRef<HTMLElement | null>(null);
   const [success, setSuccess] = useState<string>();
   const [filters, setFilters] = useState<UserFilters>(emptyUserFilters);
-  const [setupUrl, setSetupUrl] = useState<string>();
+  const [setupLink, setSetupLink] = useState<{ name: string; reset: boolean; url: string }>();
+  const [pendingLink, setPendingLink] = useState<User>();
   const [users, setUsers] = useState<User[]>([]);
   const [dirty, setDirty] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -74,26 +84,49 @@ export default function UsersSettingsPage() {
   async function createUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(undefined);
-    setSetupUrl(undefined);
+    setSetupLink(undefined);
     setSubmitting(true);
+    const values = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
 
     const response = await fetch("/api/users", {
-      body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget))),
+      body: JSON.stringify(values),
       headers: { "content-type": "application/json" },
       method: "POST",
     });
     const payload = (await response.json()) as { error?: string; setupUrl?: string };
     setSubmitting(false);
 
-    if (!response.ok) {
+    if (!response.ok || !payload.setupUrl) {
       setError(payload.error ?? "利用者を作成できませんでした。");
       return;
     }
 
     event.currentTarget.reset();
     setDirty(false);
-    setSetupUrl(payload.setupUrl);
+    showSetupLink(values.displayName, false, payload.setupUrl);
     await loadUsers();
+  }
+
+  function showSetupLink(name: string, reset: boolean, path: string) {
+    // The person receiving the link needs the whole address, not only the path.
+    setSetupLink({ name, reset, url: new URL(path, window.location.origin).href });
+  }
+
+  async function issueSetupLink(user: User) {
+    setError(undefined);
+    setSuccess(undefined);
+    setSetupLink(undefined);
+    const response = await fetch(`/api/users/${user.id}/setup-link`, { method: "POST" });
+    const payload = (await response.json()) as {
+      error?: string;
+      passwordReset?: boolean;
+      setupUrl?: string;
+    };
+    if (!response.ok || !payload.setupUrl) {
+      setError(payload.error ?? "リンクを発行できませんでした。");
+      return;
+    }
+    showSetupLink(user.displayName, Boolean(payload.passwordReset), payload.setupUrl);
   }
 
   async function updateUser(
@@ -170,12 +203,6 @@ export default function UsersSettingsPage() {
             設定リンクを発行
           </AsyncButton>
         </form>
-        {setupUrl ? (
-          <ResultSummary title="設定リンクを発行しました">
-            <p>本人へ安全な経路で渡してください。この画面を離れる前に控えます。</p>
-            <a href={setupUrl}>{setupUrl}</a>
-          </ResultSummary>
-        ) : null}
       </section>
 
       <section aria-labelledby="users-heading">
@@ -184,6 +211,21 @@ export default function UsersSettingsPage() {
         </div>
         <Toast tone="error">{error}</Toast>
         <Toast tone="success">{success}</Toast>
+        {setupLink ? (
+          <ResultSummary
+            title={
+              setupLink.reset ? "パスワード再設定リンクを発行しました" : "設定リンクを発行しました"
+            }
+          >
+            <p>
+              {setupLink.name}
+              さん本人へ、安全な経路で渡してください。有効期限は48時間で、この画面を離れると再表示できません。
+            </p>
+            <a className="setup-link" href={setupLink.url} ref={revealSetupLink}>
+              {setupLink.url}
+            </a>
+          </ResultSummary>
+        ) : null}
         <FilterBar>
           <Field
             fieldSize="medium"
@@ -308,20 +350,31 @@ export default function UsersSettingsPage() {
                   </td>
                   <td data-label="状態">{userStatusLabels[user.status]}</td>
                   <td data-label="操作">
-                    <Button
-                      onClick={() => {
-                        const enabling = user.status === "disabled";
-                        setPendingAction({
-                          displayName: user.displayName,
-                          enabled: enabling,
-                          userId: user.id,
-                        });
-                      }}
-                      type="button"
-                      variant="secondary"
-                    >
-                      {user.status === "disabled" ? "再有効化" : "無効化"}
-                    </Button>
+                    <div className="approval-inline-actions">
+                      {user.status === "disabled" ? null : (
+                        <Button
+                          onClick={() => setPendingLink(user)}
+                          type="button"
+                          variant="secondary"
+                        >
+                          {user.status === "active" ? "パスワード再設定" : "リンク再発行"}
+                        </Button>
+                      )}
+                      <Button
+                        onClick={() => {
+                          const enabling = user.status === "disabled";
+                          setPendingAction({
+                            displayName: user.displayName,
+                            enabled: enabling,
+                            userId: user.id,
+                          });
+                        }}
+                        type="button"
+                        variant="secondary"
+                      >
+                        {user.status === "disabled" ? "再有効化" : "無効化"}
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -350,6 +403,20 @@ export default function UsersSettingsPage() {
         {pendingAction?.enabled
           ? `${pendingAction.displayName}が再びログインできるようになります。`
           : `${pendingAction?.displayName ?? "この利用者"}は直ちにログインできなくなります。過去の記録は保持されます。`}
+      </ConfirmDialog>
+      <ConfirmDialog
+        confirmLabel="リンクを発行"
+        onCancel={() => setPendingLink(undefined)}
+        onConfirm={() => {
+          if (pendingLink) void issueSetupLink(pendingLink);
+          setPendingLink(undefined);
+        }}
+        open={Boolean(pendingLink)}
+        title={pendingLink ? linkActionTitle(pendingLink) : ""}
+      >
+        {pendingLink?.status === "active"
+          ? `${pendingLink.displayName}さんが新しいパスワードを設定するためのリンクです。設定が終わると、以前のパスワードとログイン中の端末は使えなくなります。本人からの依頼であることを確認してください。`
+          : `${pendingLink?.displayName ?? ""}さんへ新しい設定リンクを発行します。以前に渡したリンクは使えなくなります。`}
       </ConfirmDialog>
       <ConfirmDialog
         confirmLabel="役割を変更"

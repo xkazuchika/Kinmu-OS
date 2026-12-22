@@ -231,7 +231,7 @@ describe.skipIf(!url)("attendance action center", () => {
       .set({ status: "active", activatedAt: now, activatedByUserId: c.owner.id });
     await db.insert(employeeStatusHistory).values([
       { employeeId: c.people[0].id, status: "active", effectiveOn: "2026-09-16" },
-      { employeeId: c.people[0].id, status: "terminated", effectiveOn: "2026-09-21" },
+      { employeeId: c.people[0].id, status: "terminated", effectiveOn: "2026-09-20" },
     ]);
     const [type] = await db
       .insert(leaveTypes)

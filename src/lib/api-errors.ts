@@ -4,6 +4,10 @@ import {
   AttendanceClosingConflictError,
   AttendanceClosingValidationError,
 } from "@/lib/attendance-closing";
+import {
+  AttendanceCorrectionConflictError,
+  AttendanceCorrectionValidationError,
+} from "@/lib/attendance-corrections";
 import { AuthorizationError } from "@/lib/authorization";
 import { CsvImportValidationError } from "@/lib/csv-imports";
 import { LeaveLedgerConflictError, LeaveLedgerValidationError } from "@/lib/leave-ledger";
@@ -48,6 +52,7 @@ export function domainErrorResponse(error: unknown, fallback: string) {
   }
   if (
     error instanceof AttendanceClosingConflictError ||
+    error instanceof AttendanceCorrectionConflictError ||
     error instanceof ApprovalCaseConflictError ||
     error instanceof ApprovalRouteConflictError ||
     error instanceof LeaveLedgerConflictError ||
@@ -85,6 +90,7 @@ export function domainErrorResponse(error: unknown, fallback: string) {
   }
   if (
     error instanceof AttendanceClosingValidationError ||
+    error instanceof AttendanceCorrectionValidationError ||
     error instanceof ApprovalCaseValidationError ||
     error instanceof ApprovalRouteValidationError ||
     error instanceof LeaveLedgerValidationError ||

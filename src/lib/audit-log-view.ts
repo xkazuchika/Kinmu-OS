@@ -167,6 +167,7 @@ const actionDefinitions: Readonly<
   user_created: { group: "auth", label: "利用者の作成" },
   user_disabled: { group: "auth", label: "利用者の無効化" },
   user_enabled: { group: "auth", label: "利用者の再有効化" },
+  user_setup_link_issued: { group: "auth", label: "設定リンクの発行" },
   work_calendar_activated: { group: "rules", label: "勤務カレンダーの有効化" },
   work_calendar_changed: { group: "rules", label: "勤務カレンダーの変更" },
   work_rule_changed: { group: "rules", label: "勤務ルールの変更" },
@@ -611,6 +612,13 @@ const fieldDefinitions: ReadonlyArray<readonly [string, FieldDefinition]> = [
   ["count", { label: "件数", value: { kind: "count", unit: "件" } }],
   ["added", { label: "追加した件数", value: { kind: "count", unit: "件" } }],
   ["updated", { label: "更新した件数", value: { kind: "count", unit: "件" } }],
+  [
+    "passwordReset",
+    {
+      label: "用途",
+      value: { kind: "bool", no: "初回のパスワード設定", yes: "パスワードの再設定" },
+    },
+  ],
   ["rejected", { label: "エラーの件数", value: { kind: "count", unit: "件" } }],
   ["sha256", { label: "ファイルのハッシュ", value: text }],
   ["expectedSha256", { label: "保存時のハッシュ", value: text }],

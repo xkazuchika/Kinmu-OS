@@ -8,6 +8,7 @@ import {
   formatDateTimeRange,
   formatDayOfMonth,
   formatDuration,
+  formatMonthDay,
   formatTime,
   formatTimeRange,
   formatWorkDate,
@@ -19,6 +20,10 @@ import {
 const tokyo = "Asia/Tokyo";
 
 describe("organization timezone date formatting", () => {
+  it("names a nearby work date without its year", () => {
+    expect(formatMonthDay("2026-11-09")).toBe("11月9日");
+  });
+
   it("renders stored clock times, marking a shift that ends the next day", () => {
     expect(formatClockTimeRange("09:00", "18:00")).toBe("9:00〜18:00");
     expect(formatClockTimeRange("22:00", "06:00")).toBe("22:00〜翌6:00");

@@ -18,7 +18,10 @@ import {
   TaskContext,
   Toast,
 } from "@/components/ui";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { employeeStatusLabels, employmentTypeLabels } from "@/lib/display-labels";
+import { employeeStatusText } from "@/lib/employee-status";
+import { currentWorkDate } from "@/lib/time";
 
 type Department = { active: boolean; id: string; name: string };
 type Employee = {
@@ -28,10 +31,12 @@ type Employee = {
   employmentType: "contract" | "full_time" | "other" | "part_time";
   id: string;
   joinedOn: string;
+  leftOn: string | null;
   status: "active" | "on_leave" | "scheduled" | "terminated";
 };
 
 export default function EmployeesPage() {
+  const today = currentWorkDate(useOrganizationTimezone());
   const [departments, setDepartments] = useState<Department[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [error, setError] = useState<string>();
@@ -303,7 +308,7 @@ export default function EmployeesPage() {
                   </td>
                   <td data-label="主所属">{employee.departmentName}</td>
                   <td data-label="雇用区分">{employmentTypeLabels[employee.employmentType]}</td>
-                  <td data-label="在籍状態">{employeeStatusLabels[employee.status]}</td>
+                  <td data-label="在籍状態">{employeeStatusText(employee, today)}</td>
                   <td data-label="入社日">{employee.joinedOn}</td>
                 </tr>
               ))}

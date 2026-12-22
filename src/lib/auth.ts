@@ -107,6 +107,11 @@ export async function activateSetupLink(db: AppDatabase, setupToken: string, pas
       .update(users)
       .set({ status: "active", updatedAt: new Date() })
       .where(eq(users.id, link.userId));
+    // Whoever used the old password, or found an older link, is out from here on.
+    await transaction
+      .update(userSessions)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(userSessions.userId, link.userId), isNull(userSessions.revokedAt)));
 
     const token = randomBytes(32).toString("base64url");
     const expiresAt = new Date(Date.now() + SESSION_LIFETIME_SECONDS * 1_000);

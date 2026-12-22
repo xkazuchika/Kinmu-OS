@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { ActionSummaryList } from "@/components/action-items-panel";
+import { AttendancePanel } from "@/components/attendance-panel";
+import type { AttendanceState } from "@/lib/attendance-shift";
 import { EmployeeHome } from "@/components/home/employee-home";
 import { TimeCard } from "@/components/time-card";
 import type { TodaySchedule } from "@/lib/today-schedule";
@@ -196,5 +198,59 @@ describe("employee home", () => {
     const html = home();
     expect(html).toContain("今日の予定を表示できませんでした");
     expect(html).toContain("出勤する");
+  });
+});
+
+describe("punching over an unfinished day", () => {
+  const previous = {
+    actions: ["break_start" as const, "clock_out" as const],
+    events: [{ occurredAt: "2026-11-09T00:00:00.000Z", type: "clock_in" as const }],
+    overnight: false,
+    stateLabel: "勤務中",
+    workDate: "2026-11-09",
+  };
+  const today = {
+    actions: ["clock_in" as const],
+    events: [],
+    stateLabel: "未出勤",
+    workDate: "2026-11-10",
+  };
+  const buttons = (attendance: AttendanceState) => {
+    const html = renderToStaticMarkup(<AttendancePanel initialState={attendance} />);
+    return {
+      html,
+      primary: [...html.matchAll(/attendance-buttons__primary[^>]*>([^<]*)/g)].map((m) => m[1]),
+      secondary: [...html.matchAll(/attendance-buttons__secondary[^>]*>([^<]*)/g)].map((m) => m[1]),
+    };
+  };
+
+  it("keeps the usual labels when there is nothing unfinished", () => {
+    expect(buttons(today)).toMatchObject({ primary: ["出勤する"], secondary: [] });
+    expect(buttons({ ...previous, workDate: "2026-11-10" } as AttendanceState)).toMatchObject({
+      primary: ["退勤する"],
+      secondary: ["休憩を開始"],
+    });
+  });
+
+  it("offers today's start first after a forgotten 退勤, and names the other day", () => {
+    const view = buttons({ ...today, previous });
+    expect(view.primary).toEqual(["今日の出勤を記録する"]);
+    expect(view.secondary).toEqual(["11月9日の勤務を退勤する"]);
+    expect(view.html).toContain("未出勤");
+    expect(view.html).toContain("9:00出勤");
+    expect(view.html).toContain('href="/attendance/me?month=2026-11"');
+  });
+
+  it("offers the end of a night shift first while it is still running", () => {
+    const view = buttons({ ...today, previous: { ...previous, overnight: true } });
+    expect(view.primary).toEqual(["11月9日の勤務を退勤する"]);
+    expect(view.secondary).toEqual(["今日の出勤を記録する", "11月9日の勤務の休憩を開始"]);
+    expect(view.html).toContain("勤務中");
+  });
+
+  it("leaves only today and the correction once 24 hours have passed", () => {
+    const view = buttons({ ...today, previous: { ...previous, actions: [], overnight: true } });
+    expect(view).toMatchObject({ primary: ["今日の出勤を記録する"], secondary: [] });
+    expect(view.html).toContain("24時間を超えた");
   });
 });

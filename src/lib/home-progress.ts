@@ -1,4 +1,4 @@
-import { and, count, eq, isNotNull, ne } from "drizzle-orm";
+import { and, count, eq, isNotNull } from "drizzle-orm";
 
 import { getAttendanceMonthStatus } from "@/lib/attendance-closing";
 import type { AppDatabase } from "@/lib/db/client";
@@ -12,6 +12,8 @@ import {
   workCalendarPatterns,
   workRules,
 } from "@/lib/db/schema";
+import { notLeftCondition } from "@/lib/employment";
+import { organizationToday } from "@/lib/organization-time";
 import type { managementDashboard } from "@/lib/reporting";
 import { initialSetupProgress, monthlyWorkflowProgress } from "@/lib/workflow-progress";
 
@@ -21,6 +23,7 @@ export async function managementWorkflowProgress(
   targetMonth: string,
   summaryPromise: ReturnType<typeof managementDashboard>,
 ) {
+  const today = await organizationToday(database, organizationId);
   const [
     [organization],
     [linkedEmployees],
@@ -44,7 +47,7 @@ export async function managementWorkflowProgress(
       .where(
         and(
           eq(employees.organizationId, organizationId),
-          ne(employees.status, "terminated"),
+          notLeftCondition(today),
           isNotNull(employees.userId),
         ),
       ),

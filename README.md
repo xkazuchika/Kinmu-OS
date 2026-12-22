@@ -86,7 +86,7 @@ scripts/update.sh
 `update.sh` はapp・worker・migratorをビルドした後、workerを停止して移行を実行し、成功時だけappとworkerを入れ替えます。ビルド失敗時は稼働中サービスを維持します。移行失敗時は旧appを維持し、workerを停止したままにします。ログから原因を直して再実行するか、更新前バックアップを別の空DBへ復元して対応する旧版を起動してください。
 各スクリプトは既定で `.env.production` を読みます。別の場所に置く場合は `ENV_FILE=/secure/kinmu.env` を指定します。
 
-版ごとの注意点、DBマイグレーションの有無、切り戻し方法は [版ごとの更新と検証記録](docs/UPGRADING.md) にまとめています。更新する前に、今の版から更新先までの項目をすべて確認してください。最新のv0.11.1からv0.11.2への手順は [v0.11.2更新ガイド](docs/v0.11.2-upgrade.md) を参照してください。
+版ごとの注意点、DBマイグレーションの有無、切り戻し方法は [版ごとの更新と検証記録](docs/UPGRADING.md) にまとめています。更新する前に、今の版から更新先までの項目をすべて確認してください。最新のv0.11.2からv0.11.3への手順は [v0.11.3更新ガイド](docs/v0.11.3-upgrade.md) を参照してください。
 
 ## 要対応の通知worker
 
@@ -120,11 +120,22 @@ docker compose --env-file .env.production -f compose.production.yaml up -d --no-
 CONFIRM_RESTORE=EMPTY_DATABASE scripts/restore.sh backups/kinmu-YYYYMMDDTHHMMSSZ.dump
 ```
 
-既存テーブルがある場合、復元スクリプトは停止します。復元は単一トランザクションで実行し、途中で失敗した場合は適用を取り消します。復元後は `docker compose -f compose.production.yaml up -d app worker` を実行し、`/api/health`、ログイン、従業員台帳、勤務カレンダー、休暇残高、勤怠、直近の締め状態・リビジョンに加え、給与プロファイル版、外部コード設定件数、run一覧、保管済みCSVのSHA-256が一致することを確認します。
+既存テーブルがある場合、復元スクリプトは停止します。復元は単一トランザクションで実行し、途中で失敗した場合は適用を取り消します。復元後は `docker compose --env-file .env.production -f compose.production.yaml up -d app worker` を実行し、`/api/health`、ログイン、従業員台帳、勤務カレンダー、休暇残高、勤怠、直近の締め状態・リビジョンに加え、給与プロファイル版、外部コード設定件数、run一覧、保管済みCSVのSHA-256が一致することを確認します。
+
+## 所有者の復旧
+
+所有者がパスワードを忘れた、または有効な所有者が誰もいない場合は、サーバーで次を実行します。対象は所有者だけで、無効になっている所有者は再有効化します。
+
+```sh
+docker compose --env-file .env.production -f compose.production.yaml run --rm --no-deps worker \
+  ./node_modules/.bin/tsx src/workers/recover-owner.ts --email owner@example.com
+```
+
+表示された `/activate/…` を公開URLに続けて48時間以内に開き、新しいパスワードを設定します。以前のリンク、パスワード、ログイン中の端末は、設定が終わると使えなくなります。リンクは設定リンクと同じく、第三者に見えない経路で扱ってください。発行は監査ログに「システム」の操作として残ります。所有者以外の利用者は、所有者または労務管理者が「利用者管理」から再発行します。
 
 ## トラブルシュート
 
-- アプリが起動しない: `docker compose -f compose.production.yaml logs migrator app db` を確認します。
+- アプリが起動しない: `docker compose --env-file .env.production -f compose.production.yaml logs migrator app db` を確認します。
 - ログインが保持されない: `APP_URL` が実際のHTTPS URLか、リバースプロキシがHTTPSを終端しているか確認します。
 - DB接続エラー: `.env.production` のDB名・利用者・パスワードを揃えます。
 - `/api/health`が503／appがunhealthy: このチェックはDBを含む稼働可否を表します。DB問い合わせ成功時は200、接続失敗・約1.5秒の待機期限超過時は503を返します。応答はキャッシュされず、資格情報やDBエラー詳細は含みません。DBサービスの状態と接続設定を確認してください。

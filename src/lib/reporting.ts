@@ -1,7 +1,10 @@
-import { and, count, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 
 import type { AppDatabase } from "@/lib/db/client";
 import { addDays, monthDateRange, organizationLocalDateTimeToInstant } from "@/lib/time";
+import { unfinishedDayCondition } from "@/lib/attendance-closing";
+import { notLeftCondition } from "@/lib/employment";
+import { organizationToday } from "@/lib/organization-time";
 import { projectOperationalAttendanceMonth } from "@/lib/attendance-operations";
 import { countOpenAttendanceCorrections } from "@/lib/attendance-corrections";
 import {
@@ -20,6 +23,7 @@ function rangeForMonth(month: string) {
 
 export async function managementDashboard(db: AppDatabase, organizationId: string, month: string) {
   const range = rangeForMonth(month);
+  const today = await organizationToday(db, organizationId);
   const [
     [headcount],
     [openDays],
@@ -32,13 +36,11 @@ export async function managementDashboard(db: AppDatabase, organizationId: strin
     db
       .select({ value: count() })
       .from(employees)
-      .where(and(eq(employees.organizationId, organizationId), ne(employees.status, "terminated"))),
+      .where(and(eq(employees.organizationId, organizationId), notLeftCondition(today))),
     db
       .select({ value: count() })
       .from(attendanceDays)
-      .where(
-        and(eq(attendanceDays.organizationId, organizationId), eq(attendanceDays.status, "open")),
-      ),
+      .where(and(eq(attendanceDays.organizationId, organizationId), unfinishedDayCondition(db))),
     db
       .select({
         displayName: employees.displayName,
