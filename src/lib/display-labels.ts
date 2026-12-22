@@ -1,4 +1,4 @@
-import type { ApprovalRequestType } from "@/lib/approval-types";
+import type { ApprovalCaseStatus, ApprovalRequestType } from "@/lib/approval-types";
 import type { PunchType } from "@/lib/attendance";
 
 /** Japanese labels for punch event types, shared by every screen. */
@@ -24,15 +24,13 @@ export const approvalRequestTypeLabels: Record<ApprovalRequestType, string> = {
   overtime: "残業",
 };
 
-/** States of a request that has no "returned" step on the screen showing it. */
 export const requestStatusLabels = {
   approved: "承認済み",
   cancelled: "取消済み",
   pending: "審査待ち",
   rejected: "却下",
-} as const;
-
-export const correctionStatusLabels = { ...requestStatusLabels, returned: "差し戻し" } as const;
+  returned: "差し戻し",
+} as const satisfies Record<ApprovalCaseStatus, string>;
 
 /** The requester has to act on a returned request; the reviewer waits for it. */
 export const ownRequestStatusLabels = {
@@ -63,7 +61,7 @@ export const overtimeReconciliationLabels = {
 export const employeeStatusLabels = {
   active: "在籍",
   on_leave: "休職",
-  scheduled: "予定入社",
+  scheduled: "入社予定",
   terminated: "退職",
 };
 

@@ -20,12 +20,12 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import type { ApprovalCaseStatus } from "@/lib/approval-types";
 import { formatWorkDate } from "@/lib/date-format";
 import { currentWorkDate } from "@/lib/time";
 import { readJson } from "@/lib/read-json";
-import { approvalRequestTypeLabels, requestStatusLabels } from "@/lib/display-labels";
+import { approvalRequestTypeLabels, ownRequestStatusLabels } from "@/lib/display-labels";
 
-type RequestStatus = "approved" | "cancelled" | "pending" | "rejected";
 type RequestKind = "holiday_work" | "overtime";
 type Policy = {
   allowedDeviationMinutes: number;
@@ -36,6 +36,7 @@ type Policy = {
   requirePriorApproval: boolean;
 };
 type OvertimeRequest = {
+  approvalCaseId: string | null;
   id: string;
   kind: RequestKind;
   plannedBreakMinutes: number;
@@ -44,7 +45,7 @@ type OvertimeRequest = {
   plannedStartAt: string;
   reason: string;
   reviewComment: string | null;
-  status: RequestStatus;
+  status: ApprovalCaseStatus;
   version: number;
   workDate: string;
 };
@@ -82,7 +83,7 @@ export default function OvertimePage() {
   const [preview, setPreview] = useState<Preview>();
   const [draft, setDraft] = useState<Draft>();
   const [cancelTarget, setCancelTarget] = useState<OvertimeRequest>();
-  const [status, setStatus] = useState<RequestStatus | "">("");
+  const [status, setStatus] = useState<ApprovalCaseStatus | "">("");
   const [error, setError] = useState<string>();
   const [success, setSuccess] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
@@ -316,16 +317,19 @@ export default function OvertimePage() {
         <div className="section-heading">
           <div>
             <h2 id="overtime-history-heading">申請履歴</h2>
-            <p>審査待ちの申請だけ取り消せます。実績差異は勤務実績で確認できます。</p>
+            <p>
+              審査待ちの申請はここで取り消せます。差し戻された申請は、理由を確認して修正するか取り消します。実績差異は勤務実績で確認できます。
+            </p>
           </div>
           <SelectField
             id="overtime-history-status"
             label="状態"
-            onChange={(event) => setStatus(event.target.value as RequestStatus | "")}
+            onChange={(event) => setStatus(event.target.value as ApprovalCaseStatus | "")}
             value={status}
           >
             <option value="">すべて</option>
             <option value="pending">審査待ち</option>
+            <option value="returned">差し戻し・修正待ち</option>
             <option value="approved">承認済み</option>
             <option value="rejected">却下</option>
             <option value="cancelled">取消済み</option>
@@ -366,11 +370,18 @@ export default function OvertimePage() {
                   </td>
                   <td data-label="状態">
                     <span className={`status-pill status-pill--${request.status}`}>
-                      {requestStatusLabels[request.status]}
+                      {ownRequestStatusLabels[request.status]}
                     </span>
                   </td>
                   <td data-label="操作">
-                    {request.status === "pending" ? (
+                    {request.status === "returned" && request.approvalCaseId ? (
+                      <Link
+                        className="ui-button ui-button--secondary"
+                        href={`/requests/${request.approvalCaseId}`}
+                      >
+                        理由を確認して修正
+                      </Link>
+                    ) : request.status === "pending" ? (
                       <Button
                         disabled={submitting}
                         onClick={() => setCancelTarget(request)}

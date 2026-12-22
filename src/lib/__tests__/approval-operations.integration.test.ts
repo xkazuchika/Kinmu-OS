@@ -28,6 +28,7 @@ import { AuthorizationError, type SessionActor } from "@/lib/authorization";
 import {
   cancelAttendanceCorrection,
   createAttendanceCorrection,
+  listManagedAttendanceCorrections,
   resubmitAttendanceCorrection,
 } from "@/lib/attendance-corrections";
 import { closeDatabase, createDatabaseClient } from "@/lib/db/client";
@@ -468,6 +469,9 @@ describeDatabase("approval routing and scoped inbox", () => {
     ).resolves.toMatchObject({
       case: { id: approvalCase.id, status: "returned" },
     });
+    await expect(
+      listManagedAttendanceCorrections(client.db, context.ownerActor, { status: "returned" }),
+    ).resolves.toEqual([expect.objectContaining({ id: request.id, status: "returned" })]);
     const resultNotifications = await client.db
       .select({ eventKey: notifications.eventKey, kind: notifications.kind })
       .from(notifications)

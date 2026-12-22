@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
 import { useUnsavedChanges } from "@/components/form-state";
@@ -21,11 +22,12 @@ import {
   ViewTabs,
 } from "@/components/ui";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
+import type { ApprovalCaseStatus } from "@/lib/approval-types";
 import { formatDate, formatWorkDate } from "@/lib/date-format";
 import {
   formatLeaveUnits,
   leaveTransactionKindLabels,
-  requestStatusLabels,
+  ownRequestStatusLabels,
 } from "@/lib/display-labels";
 import { currentWorkDate } from "@/lib/time";
 import { viewFromSearch } from "@/lib/view-tabs";
@@ -49,13 +51,14 @@ type Balance = {
   pendingUnits: number;
 };
 type LeaveRequest = {
+  approvalCaseId: string | null;
   createdAt: string;
   id: string;
   leaveTypeCode: string;
   leaveTypeName: string;
   reason: string;
   reviewComment: string | null;
-  status: "approved" | "cancelled" | "pending" | "rejected";
+  status: ApprovalCaseStatus;
 };
 type Transaction = {
   effectiveOn: string;
@@ -383,7 +386,9 @@ export default function MyLeavePage() {
         <section className="feature-section" aria-labelledby="leave-history-heading">
           <div>
             <h2 id="leave-history-heading">申請履歴</h2>
-            <p>審査待ちの申請だけを自分で取り消せます。</p>
+            <p>
+              審査待ちの申請はここで取り消せます。差し戻された申請は、理由を確認して修正するか取り消します。
+            </p>
           </div>
           {requests.length === 0 ? (
             <EmptyState title="申請履歴はありません">
@@ -420,11 +425,18 @@ export default function MyLeavePage() {
                     </td>
                     <td data-label="状態">
                       <span className={`status-pill status-pill--${request.status}`}>
-                        {requestStatusLabels[request.status]}
+                        {ownRequestStatusLabels[request.status]}
                       </span>
                     </td>
                     <td data-label="操作">
-                      {request.status === "pending" ? (
+                      {request.status === "returned" && request.approvalCaseId ? (
+                        <Link
+                          className="ui-button ui-button--secondary"
+                          href={`/requests/${request.approvalCaseId}`}
+                        >
+                          理由を確認して修正
+                        </Link>
+                      ) : request.status === "pending" ? (
                         <Button
                           disabled={submitting}
                           onClick={() => setCancelRequest(request)}

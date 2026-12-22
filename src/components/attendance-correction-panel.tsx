@@ -11,7 +11,7 @@ import { dateTimeInputValue, formatPaddedDuration, formatWorkDate } from "@/lib/
 import { punchEntriesToInstants } from "@/lib/punch-time-input";
 import {
   attendanceStatusLabels,
-  correctionStatusLabels,
+  requestStatusLabels,
   formatLeaveUnits,
   overtimeReconciliationLabels,
   punchTypeLabels,
@@ -242,7 +242,7 @@ export function AttendanceCorrectionPanel({
                   ) : null}
                   {day.correction ? (
                     <span className={`status-pill status-pill--${day.correction.status}`}>
-                      {correctionStatusLabels[day.correction.status]}
+                      {requestStatusLabels[day.correction.status]}
                     </span>
                   ) : null}
                 </div>
@@ -474,7 +474,7 @@ export function AttendanceCorrectionPanel({
                 <div>
                   <strong>{formatWorkDate(request.workDate)}</strong>
                   <span className={`status-pill status-pill--${request.status}`}>
-                    {correctionStatusLabels[request.status]}
+                    {requestStatusLabels[request.status]}
                   </span>
                 </div>
                 <p>{request.reason}</p>

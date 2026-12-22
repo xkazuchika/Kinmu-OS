@@ -25,6 +25,7 @@ import {
   workCalendarPatterns,
   workRules,
 } from "@/lib/db/schema";
+import { reviewApprovalCase } from "@/lib/approval-review";
 import { listNotifications, markNotificationsRead, notificationTarget } from "@/lib/notifications";
 import {
   activateOvertimePolicy,
@@ -43,6 +44,7 @@ import {
   OvertimeRequestValidationError,
   previewOvertimeWorkRequest,
   rejectOvertimeWorkRequest,
+  resubmitOvertimeWorkRequest,
 } from "@/lib/overtime-requests";
 import { expectSnapshotsFullyDescribed } from "@/lib/__tests__/approval-snapshot-coverage";
 
@@ -276,6 +278,76 @@ describeDatabase("overtime request workflow", () => {
         workDate: "2026-08-03",
       }),
     ).rejects.toThrow("事前申請");
+  });
+
+  it("lists a returned request with the case that lets the employee revise it", async () => {
+    const fixture = await createFixture("RETURN");
+    const { request } = await createOvertimeWorkRequest(client.db, fixture.employeeActor, {
+      endTime: "20:00",
+      plannedBreakMinutes: 0,
+      reason: "差し戻しの確認",
+      startTime: "18:00",
+      workDate: "2026-08-04",
+    });
+    const [approvalCase] = await client.db
+      .select()
+      .from(approvalCases)
+      .where(eq(approvalCases.overtimeWorkRequestId, request.id));
+    await reviewApprovalCase(client.db, fixture.reviewerActor, approvalCase.id, {
+      action: "return",
+      comment: "作業内容を追記してください。",
+      expectedVersion: approvalCase.version,
+    });
+    expect(
+      await listOwnOvertimeWorkRequests(client.db, fixture.employeeActor, { status: "returned" }),
+    ).toEqual([
+      expect.objectContaining({
+        approvalCaseId: approvalCase.id,
+        id: request.id,
+        reviewComment: "作業内容を追記してください。",
+        status: "returned",
+      }),
+    ]);
+    expect(
+      await listOvertimeReviewRequests(client.db, fixture.reviewerActor, { status: "returned" }),
+    ).toHaveLength(1);
+
+    const [returned] = await listOwnOvertimeWorkRequests(client.db, fixture.employeeActor);
+    const resubmitted = await resubmitOvertimeWorkRequest(
+      client.db,
+      fixture.employeeActor,
+      request.id,
+      {
+        endTime: "21:00",
+        expectedCaseVersion: approvalCase.version + 1,
+        expectedVersion: returned.version,
+        plannedBreakMinutes: 0,
+        reason: "作業内容を追記しました",
+        startTime: "18:00",
+        workDate: "2026-08-04",
+      },
+    );
+    expect(resubmitted.request).toMatchObject({ plannedMinutes: 180, status: "pending" });
+
+    await reviewApprovalCase(client.db, fixture.reviewerActor, approvalCase.id, {
+      action: "return",
+      comment: "もう一度確認してください。",
+      expectedVersion: resubmitted.approvalCase.version,
+    });
+    const [returnedAgain] = await listOwnOvertimeWorkRequests(client.db, fixture.employeeActor);
+    const setApproved = client.db
+      .update(overtimeWorkRequests)
+      .set({ status: "approved" })
+      .where(eq(overtimeWorkRequests.id, request.id));
+    await expect(setApproved).rejects.toThrow();
+    await expect(
+      cancelOvertimeWorkRequest(
+        client.db,
+        fixture.employeeActor,
+        request.id,
+        returnedAgain.version,
+      ),
+    ).resolves.toMatchObject({ status: "cancelled" });
   });
 
   it("cancels only the latest pending request and protects another employee scope", async () => {

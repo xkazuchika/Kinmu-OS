@@ -1,4 +1,5 @@
 import { domainErrorResponse } from "@/lib/api-errors";
+import { approvalCaseStatuses } from "@/lib/approval-types";
 import { requireActor } from "@/lib/authorization";
 import { getDatabase } from "@/lib/db/client";
 import {
@@ -7,7 +8,6 @@ import {
 } from "@/lib/overtime-requests";
 
 const kinds = ["holiday_work", "overtime"] as const;
-const statuses = ["approved", "cancelled", "pending", "rejected"] as const;
 
 export async function GET(request: Request) {
   try {
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
     const requestedStatus = url.searchParams.get("status");
     const kind = requestedKind ? kinds.find((candidate) => candidate === requestedKind) : undefined;
     const status = requestedStatus
-      ? statuses.find((candidate) => candidate === requestedStatus)
+      ? approvalCaseStatuses.find((candidate) => candidate === requestedStatus)
       : undefined;
     if (requestedKind && !kind)
       throw new OvertimeRequestValidationError("申請区分が正しくありません。");

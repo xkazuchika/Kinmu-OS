@@ -1791,6 +1791,114 @@ test("returned action disappears after cancellation", async ({ page }) => {
   await expect(page.getByRole("status").filter({ hasText: "0件中" })).toBeVisible();
 });
 
+test("returned leave and overtime are named and lead to their revision", async ({ page }) => {
+  const problems = collectConsoleProblems(page);
+  const workday = new Date(Date.now() + 21 * 24 * 60 * 60 * 1000);
+  while (workday.getUTCDay() === 0 || workday.getUTCDay() === 6) {
+    workday.setUTCDate(workday.getUTCDate() + 1);
+  }
+  const workDate = workday.toISOString().slice(0, 10);
+  const comment = "内容を確認してください";
+  await login(page, employee.email, employee.password);
+  const { leaveTypes } = (await (await page.request.get("/api/leave/types")).json()) as {
+    leaveTypes: Array<{ code: string; id: string }>;
+  };
+  const leave = await page.request.post("/api/leave/requests", {
+    data: {
+      action: "create",
+      from: workDate,
+      leaveTypeId: leaveTypes.find((item) => item.code === "E2EPAID")!.id,
+      reason: "差し戻し表示の検証（休暇）",
+      to: workDate,
+      unit: "full_day",
+    },
+  });
+  expect(leave.status(), await leave.text()).toBe(201);
+  const overtime = await page.request.post("/api/overtime/requests", {
+    data: {
+      action: "create",
+      endTime: "19:00",
+      plannedBreakMinutes: 0,
+      reason: "差し戻し表示の検証（残業）",
+      startTime: "18:00",
+      workDate,
+    },
+  });
+  expect(overtime.status(), await overtime.text()).toBe(201);
+  const { cases } = (await (await page.request.get("/api/requests")).json()) as {
+    cases: Array<{ id: string; requestType: string; targetDate: string; version: number }>;
+  };
+  const targets = cases.filter((item) => item.targetDate === workDate);
+  expect(targets.map((item) => item.requestType).sort()).toEqual(["leave", "overtime"]);
+
+  await login(page, hrAdmin.email, hrAdmin.password);
+  for (const item of targets) {
+    const detail = (await (await page.request.get(`/api/approvals/cases/${item.id}`)).json())
+      .approvalCase;
+    const returned = await page.request.post(`/api/approvals/cases/${item.id}`, {
+      data: { action: "return", comment, expectedVersion: detail.case.version },
+    });
+    expect(returned.ok(), await returned.text()).toBe(true);
+  }
+  // Reviewers can find returned requests on every screen that filters by state.
+  await page.setViewportSize({ height: 900, width: 1440 });
+  for (const path of ["/leave/reviews", "/overtime/reviews"]) {
+    await page.goto(path);
+    await page.getByLabel("状態").selectOption({ label: "差し戻し中" });
+    const entry = page.locator(".review-list button");
+    await expect(entry).toHaveCount(1);
+    await expect(entry).toContainText("差し戻し中");
+    await entry.click();
+    await expect(page.locator(".review-detail .status-pill")).toHaveText("差し戻し中");
+  }
+  await page.goto("/attendance/corrections");
+  await page.locator("#correction-filter-status").selectOption({ label: "差し戻し" });
+  await page.getByRole("button", { name: "絞り込む" }).click();
+  await expect(page.getByText("申請状態が正しくありません。")).toHaveCount(0);
+  await page.goto(`/attendance?month=${workDate.slice(0, 7)}&requestStatus=returned`);
+  await expect(page.getByText("残業申請: 差し戻し", { exact: true })).toBeVisible();
+  await expect(page.locator('td[data-label="残業申請"]').first()).toContainText("差し戻し");
+  const exported = await page.request.get(
+    `/api/exports/attendance?month=${workDate.slice(0, 7)}&requestStatus=returned`,
+  );
+  expect(exported.ok(), await exported.text()).toBe(true);
+
+  await login(page, employee.email, employee.password);
+  await page.setViewportSize({ height: 720, width: 320 });
+  for (const history of [
+    { path: "/leave?view=history", reason: "差し戻し表示の検証（休暇）", table: "休暇申請履歴" },
+    { path: "/overtime", reason: "差し戻し表示の検証（残業）", table: "残業・休日出勤申請履歴" },
+  ]) {
+    await page.goto(history.path);
+    const row = page
+      .getByRole("table", { name: history.table })
+      .getByRole("row")
+      .filter({ hasText: history.reason });
+    await expect(row.locator(".status-pill")).toHaveText("差し戻し・修正待ち");
+    await expect(row).toContainText(comment);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await row.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: `/tmp/kinmu-returned-${history.path.split(/[/?]/)[1]}-320.png`,
+    });
+    await row.getByRole("link", { name: "理由を確認して修正" }).click();
+    await expect(page).toHaveURL(/\/requests\/[0-9a-f-]+$/);
+    await expect(page.getByText(comment).first()).toBeVisible();
+    if (history.path === "/overtime") {
+      await page.getByRole("button", { name: "この申請を取り消す" }).click();
+      await expect(page.getByText("申請を取り消しました。")).toBeVisible();
+    } else {
+      await page.getByRole("button", { name: /再申請/ }).click();
+      await expect(page.getByText("修正内容を再申請しました。")).toBeVisible();
+      await page.getByRole("button", { name: "この申請を取り消す" }).click();
+      await expect(page.getByText("申請を取り消しました。")).toBeVisible();
+    }
+  }
+  expect(problems).toEqual([]);
+});
+
 test("action center navigation and candidates follow the signed-in role", async ({ page }) => {
   await login(page, hrAdmin.email, hrAdmin.password);
   await page.goto("/action-items");

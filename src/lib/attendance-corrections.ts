@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, gte, inArray, lt, or, sql } from "drizzle-orm";
 
+import { approvalCaseStatuses } from "@/lib/approval-types";
 import { recordAudit } from "@/lib/audit";
 import {
   appendApprovalRevisionAndResubmit,
@@ -587,7 +588,7 @@ export async function listManagedAttendanceCorrections(
   if (filters.from) conditions.push(gte(attendanceCorrectionRequests.workDate, filters.from));
   if (filters.to) conditions.push(lt(attendanceCorrectionRequests.workDate, filters.to));
   if (filters.status) {
-    if (!(["pending", "approved", "rejected", "cancelled"] as string[]).includes(filters.status)) {
+    if (!(approvalCaseStatuses as readonly string[]).includes(filters.status)) {
       throw new AttendanceCorrectionValidationError("申請状態が正しくありません。");
     }
     conditions.push(eq(attendanceCorrectionRequests.status, filters.status as CorrectionStatus));

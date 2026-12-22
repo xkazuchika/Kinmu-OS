@@ -4,6 +4,7 @@ import { expectAuditLogsFullyDescribed } from "@/lib/__tests__/audit-log-coverag
 import { eq, sql } from "drizzle-orm";
 
 import { AttendanceClosingConflictError } from "@/lib/attendance-closing";
+import { reviewApprovalCase } from "@/lib/approval-review";
 import type { SessionActor } from "@/lib/authorization";
 import { createDatabaseClient } from "@/lib/db/client";
 import {
@@ -22,6 +23,7 @@ import {
 import {
   createLeaveType,
   getLeaveBalance,
+  getOwnLeaveLedger,
   grantLeave,
   LeaveLedgerValidationError,
 } from "@/lib/leave-ledger";
@@ -34,6 +36,7 @@ import {
   LeaveRequestValidationError,
   previewLeaveRequest,
   rejectLeaveRequest,
+  resubmitLeaveRequest,
 } from "@/lib/leave-requests";
 import { expectSnapshotsFullyDescribed } from "@/lib/__tests__/approval-snapshot-coverage";
 
@@ -261,6 +264,79 @@ describeDatabase("leave request review and absence", () => {
     await expect(
       cancelLeaveRequest(client.db, employeeActor, created.request.id),
     ).rejects.toBeInstanceOf(LeaveRequestValidationError);
+  });
+
+  it("lists a returned request with the case that lets the employee revise it", async () => {
+    const { admin, employeeActor, leaveType } = await fixture();
+    const created = await createLeaveRequest(client.db, employeeActor, {
+      from: "2026-07-20",
+      leaveTypeId: leaveType.id,
+      reason: "私用のため",
+      to: "2026-07-20",
+      unit: "full_day",
+    });
+    const [approvalCase] = await client.db
+      .select()
+      .from(approvalCases)
+      .where(eq(approvalCases.leaveRequestId, created.request.id));
+    await reviewApprovalCase(client.db, admin, approvalCase.id, {
+      action: "return",
+      comment: "対象日を確認してください。",
+      expectedVersion: approvalCase.version,
+    });
+    const ledger = await getOwnLeaveLedger(client.db, employeeActor, "2026-07-20");
+    expect(ledger.requests).toEqual([
+      expect.objectContaining({
+        approvalCaseId: approvalCase.id,
+        id: created.request.id,
+        reviewComment: "対象日を確認してください。",
+        status: "returned",
+      }),
+    ]);
+
+    const resubmitted = await resubmitLeaveRequest(client.db, employeeActor, created.request.id, {
+      expectedCaseVersion: approvalCase.version + 1,
+      from: "2026-07-21",
+      leaveTypeId: leaveType.id,
+      reason: "対象日を直しました",
+      to: "2026-07-21",
+      unit: "full_day",
+    });
+    expect(resubmitted.request).toMatchObject({ reason: "対象日を直しました", status: "pending" });
+
+    await reviewApprovalCase(client.db, admin, approvalCase.id, {
+      action: "return",
+      comment: "もう一度確認してください。",
+      expectedVersion: resubmitted.approvalCase.version,
+    });
+    await expect(
+      cancelLeaveRequest(client.db, employeeActor, created.request.id),
+    ).resolves.toMatchObject({ status: "cancelled" });
+  });
+
+  it("keeps reviewed requests final and a returned one out of reach of a direct approval", async () => {
+    const { admin, employeeActor, leaveType } = await fixture();
+    const { request } = await createLeaveRequest(client.db, employeeActor, {
+      from: "2026-07-20",
+      leaveTypeId: leaveType.id,
+      reason: "私用のため",
+      to: "2026-07-20",
+      unit: "full_day",
+    });
+    const [approvalCase] = await client.db
+      .select()
+      .from(approvalCases)
+      .where(eq(approvalCases.leaveRequestId, request.id));
+    await reviewApprovalCase(client.db, admin, approvalCase.id, {
+      action: "return",
+      comment: "対象日を確認してください。",
+      expectedVersion: approvalCase.version,
+    });
+    const setStatus = (status: "approved" | "pending") =>
+      client.db.update(leaveRequests).set({ status }).where(eq(leaveRequests.id, request.id));
+    await expect(setStatus("approved")).rejects.toThrow();
+    await cancelLeaveRequest(client.db, employeeActor, request.id);
+    await expect(setStatus("pending")).rejects.toThrow();
   });
 
   it("approves atomically, consumes balance by request day, and exposes the review diff", async () => {

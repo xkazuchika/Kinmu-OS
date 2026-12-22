@@ -1,5 +1,6 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
 
+import { approvalCaseStatuses } from "@/lib/approval-types";
 import { recordAudit } from "@/lib/audit";
 import { listManagedAttendance } from "@/lib/attendance";
 import { AuthorizationError, requireActor, requirePermission } from "@/lib/authorization";
@@ -60,9 +61,8 @@ export async function GET(request: Request, context: { params: Promise<{ kind: s
         return Response.json({ error: "対象月が正しくありません。" }, { status: 422 });
       const closed = await listClosedAttendanceSnapshots(database, actor.organizationId, month);
       const requestStatusValue = url.searchParams.get("requestStatus");
-      const requestStatuses = ["approved", "cancelled", "pending", "rejected"] as const;
       const requestStatus = requestStatusValue
-        ? requestStatuses.find((candidate) => candidate === requestStatusValue)
+        ? approvalCaseStatuses.find((candidate) => candidate === requestStatusValue)
         : undefined;
       if (requestStatusValue && !requestStatus) {
         return Response.json({ error: "残業申請の状態が正しくありません。" }, { status: 422 });

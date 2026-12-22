@@ -1,4 +1,19 @@
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import { assertAttendanceMonthOpen, lockAttendanceMonth } from "@/lib/attendance-closing";
 import { recordAudit } from "@/lib/audit";
@@ -10,9 +25,11 @@ import {
   lockApprovalCaseForDomain,
   syncApprovalCaseStatus,
 } from "@/lib/approval-cases";
+import type { ApprovalCaseStatus } from "@/lib/approval-types";
 import { can, requirePermission, type SessionActor } from "@/lib/authorization";
 import type { AppDatabase } from "@/lib/db/client";
 import {
+  approvalCases,
   attendanceDays,
   attendanceEvents,
   employees,
@@ -32,7 +49,6 @@ import { resolveWorkSchedule, validateWorkDate } from "@/lib/work-calendar";
 
 type OvertimeQueryDatabase = Pick<AppDatabase, "select">;
 type OvertimeRequestKind = "holiday_work" | "overtime";
-type OvertimeRequestStatus = "approved" | "cancelled" | "pending" | "rejected";
 
 export class OvertimeRequestValidationError extends Error {
   constructor(message: string) {
@@ -565,7 +581,7 @@ export async function listOwnOvertimeWorkRequests(
   input: Readonly<{
     from?: string;
     kind?: OvertimeRequestKind;
-    status?: OvertimeRequestStatus;
+    status?: ApprovalCaseStatus;
     to?: string;
   }> = {},
 ) {
@@ -580,8 +596,9 @@ export async function listOwnOvertimeWorkRequests(
   if (input.kind) conditions.push(eq(overtimeWorkRequests.kind, input.kind));
   if (input.status) conditions.push(eq(overtimeWorkRequests.status, input.status));
   return db
-    .select()
+    .select({ ...getTableColumns(overtimeWorkRequests), approvalCaseId: approvalCases.id })
     .from(overtimeWorkRequests)
+    .leftJoin(approvalCases, eq(approvalCases.overtimeWorkRequestId, overtimeWorkRequests.id))
     .where(and(...conditions))
     .orderBy(desc(overtimeWorkRequests.workDate), desc(overtimeWorkRequests.createdAt));
 }
@@ -656,8 +673,11 @@ export async function cancelOvertimeWorkRequest(
     await assertAttendanceMonthOpen(transaction, actor.organizationId, current.workDate);
     const [cancelled] = await transaction
       .update(overtimeWorkRequests)
+      // A returned request still carries its reviewer; a cancelled one has none. The comment stays.
       .set({
         cancelledAt: new Date(),
+        reviewedAt: null,
+        reviewerUserId: null,
         status: "cancelled",
         updatedAt: new Date(),
         version: current.version + 1,
@@ -700,7 +720,7 @@ export async function listOvertimeReviewRequests(
     employeeId?: string;
     from?: string;
     kind?: OvertimeRequestKind;
-    status?: OvertimeRequestStatus;
+    status?: ApprovalCaseStatus;
     to?: string;
   }> = {},
 ) {

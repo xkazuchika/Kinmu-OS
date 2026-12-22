@@ -1,4 +1,5 @@
 import { domainErrorResponse } from "@/lib/api-errors";
+import { approvalCaseStatuses } from "@/lib/approval-types";
 import { requireActor } from "@/lib/authorization";
 import { getDatabase } from "@/lib/db/client";
 import { organizationToday } from "@/lib/organization-time";
@@ -11,7 +12,6 @@ import {
 import { effectiveOvertimePolicy } from "@/lib/overtime-policies";
 
 const kinds = ["holiday_work", "overtime"] as const;
-const statuses = ["approved", "cancelled", "pending", "rejected"] as const;
 
 function kind(value: unknown) {
   if (value === undefined || value === null || value === "") return undefined;
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const requestedStatus = url.searchParams.get("status");
     const status = requestedStatus
-      ? statuses.find((candidate) => candidate === requestedStatus)
+      ? approvalCaseStatuses.find((candidate) => candidate === requestedStatus)
       : undefined;
     if (requestedStatus && !status)
       throw new OvertimeRequestValidationError("状態が正しくありません。");

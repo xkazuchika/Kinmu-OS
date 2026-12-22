@@ -13,14 +13,14 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import type { ApprovalCaseStatus } from "@/lib/approval-types";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDateTime, formatWorkDate } from "@/lib/date-format";
 import { currentWorkDate } from "@/lib/time";
 import { readJson } from "@/lib/read-json";
-import { formatLeaveUnits, requestStatusLabels } from "@/lib/display-labels";
+import { formatLeaveUnits, reviewStatusLabels } from "@/lib/display-labels";
 
 type Employee = { displayName: string; employeeNumber: string; id: string };
-type RequestStatus = "approved" | "cancelled" | "pending" | "rejected";
 type LeaveRequest = {
   createdAt: string;
   employeeId: string;
@@ -28,7 +28,7 @@ type LeaveRequest = {
   leaveTypeCode: string;
   leaveTypeName: string;
   reason: string;
-  status: RequestStatus;
+  status: ApprovalCaseStatus;
 };
 type ReviewDetail = {
   balance: {
@@ -59,7 +59,7 @@ export default function LeaveReviewPage() {
   const timezone = useOrganizationTimezone();
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
-  const [status, setStatus] = useState<RequestStatus>("pending");
+  const [status, setStatus] = useState<ApprovalCaseStatus>("pending");
   const [detail, setDetail] = useState<ReviewDetail>();
   const [approval, setApproval] = useState<ReviewDetail>();
   const [rejectComment, setRejectComment] = useState("");
@@ -176,12 +176,13 @@ export default function LeaveReviewPage() {
             id="review-status"
             label="状態"
             onChange={(event) => {
-              setStatus(event.target.value as RequestStatus);
+              setStatus(event.target.value as ApprovalCaseStatus);
               setDetail(undefined);
             }}
             value={status}
           >
             <option value="pending">審査待ち</option>
+            <option value="returned">差し戻し中</option>
             <option value="approved">承認済み</option>
             <option value="rejected">却下</option>
             <option value="cancelled">取消済み</option>
@@ -208,7 +209,7 @@ export default function LeaveReviewPage() {
                       </span>
                       <span>
                         {request.leaveTypeName}
-                        <small>{requestStatusLabels[request.status]}</small>
+                        <small>{reviewStatusLabels[request.status]}</small>
                       </span>
                     </button>
                   </li>
@@ -231,7 +232,7 @@ export default function LeaveReviewPage() {
                     </p>
                   </div>
                   <span className={`status-pill status-pill--${detail.request.status}`}>
-                    {requestStatusLabels[detail.request.status]}
+                    {reviewStatusLabels[detail.request.status]}
                   </span>
                 </header>
                 <Table label="休暇申請の対象日">

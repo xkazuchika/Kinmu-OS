@@ -1,3 +1,5 @@
+import type { ApprovalCaseStatus } from "@/lib/approval-types";
+
 export type Department = { active: boolean; id: string; name: string };
 export type Employee = { displayName: string; id: string };
 export type Attendance = {
@@ -23,7 +25,7 @@ export type Attendance = {
   overtimeActualMinutes: number | null;
   overtimeApplicationIds: string[];
   overtimeApplicationKinds: Array<"holiday_work" | "overtime">;
-  overtimeApplicationStatuses: Array<"approved" | "cancelled" | "pending" | "rejected">;
+  overtimeApplicationStatuses: ApprovalCaseStatus[];
   overtimeDifferenceMinutes: number | null;
   overtimeReconciliationStatus:
     | "exceeded_request"

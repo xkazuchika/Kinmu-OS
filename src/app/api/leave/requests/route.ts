@@ -1,4 +1,5 @@
 import { domainErrorResponse } from "@/lib/api-errors";
+import { approvalCaseStatuses } from "@/lib/approval-types";
 import { requireActor } from "@/lib/authorization";
 import { getDatabase } from "@/lib/db/client";
 import {
@@ -8,15 +9,13 @@ import {
   previewLeaveRequest,
 } from "@/lib/leave-requests";
 
-const statuses = ["approved", "cancelled", "pending", "rejected"] as const;
-
 export async function GET(request: Request) {
   try {
     const database = getDatabase();
     const actor = await requireActor(database, request);
     const url = new URL(request.url);
     const requestedStatus = url.searchParams.get("status");
-    const status = statuses.find((candidate) => candidate === requestedStatus);
+    const status = approvalCaseStatuses.find((candidate) => candidate === requestedStatus);
     if (requestedStatus && !status)
       throw new LeaveRequestValidationError("状態が正しくありません。");
     return Response.json({

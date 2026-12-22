@@ -12,17 +12,17 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import type { ApprovalCaseStatus } from "@/lib/approval-types";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDuration, formatTime, formatWorkDate } from "@/lib/date-format";
 import type { PunchType } from "@/lib/attendance";
 import {
   approvalRequestTypeLabels,
   punchTypeLabels,
-  requestStatusLabels,
+  reviewStatusLabels,
 } from "@/lib/display-labels";
 import { readJson } from "@/lib/read-json";
 
-type Status = "approved" | "cancelled" | "pending" | "rejected";
 type Kind = "holiday_work" | "overtime";
 type Request = {
   id: string;
@@ -33,7 +33,7 @@ type Request = {
   plannedStartAt: string;
   reason: string;
   reviewComment: string | null;
-  status: Status;
+  status: ApprovalCaseStatus;
   version: number;
   workDate: string;
 };
@@ -54,7 +54,7 @@ type Detail = {
 export default function OvertimeReviewsPage() {
   const approvalButtonRef = useRef<HTMLButtonElement>(null);
   const [rows, setRows] = useState<ReviewRow[]>([]);
-  const [status, setStatus] = useState<Status>("pending");
+  const [status, setStatus] = useState<ApprovalCaseStatus>("pending");
   const [kind, setKind] = useState<Kind | "">("");
   const [detail, setDetail] = useState<Detail>();
   const [approval, setApproval] = useState(false);
@@ -157,12 +157,13 @@ export default function OvertimeReviewsPage() {
               id="overtime-review-status"
               label="状態"
               onChange={(event) => {
-                setStatus(event.target.value as Status);
+                setStatus(event.target.value as ApprovalCaseStatus);
                 setDetail(undefined);
               }}
               value={status}
             >
               <option value="pending">審査待ち</option>
+              <option value="returned">差し戻し中</option>
               <option value="approved">承認済み</option>
               <option value="rejected">却下</option>
               <option value="cancelled">取消済み</option>
@@ -189,7 +190,7 @@ export default function OvertimeReviewsPage() {
                       <span>
                         {approvalRequestTypeLabels[row.request.kind]}
                         <small>
-                          {row.request.plannedMinutes}分・{requestStatusLabels[row.request.status]}
+                          {row.request.plannedMinutes}分・{reviewStatusLabels[row.request.status]}
                         </small>
                       </span>
                     </button>
@@ -218,7 +219,7 @@ export default function OvertimeReviewsPage() {
                     <p>{detail.request.reason}</p>
                   </div>
                   <span className={`status-pill status-pill--${detail.request.status}`}>
-                    {requestStatusLabels[detail.request.status]}
+                    {reviewStatusLabels[detail.request.status]}
                   </span>
                 </header>
                 <dl className="review-facts">

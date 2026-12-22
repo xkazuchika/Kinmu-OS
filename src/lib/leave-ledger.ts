@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gte, inArray, lte, sql } from "drizzle-orm";
 
 import { assertAttendanceMonthOpen, lockAttendanceMonth } from "@/lib/attendance-closing";
 import { recordAudit } from "@/lib/audit";
@@ -9,6 +9,7 @@ import { requireEmployeeScope, requirePermission } from "@/lib/authorization";
 import { CsvImportValidationError, csvRecords, type CsvImportError } from "@/lib/csv-imports";
 import type { AppDatabase } from "@/lib/db/client";
 import {
+  approvalCases,
   employees,
   departments,
   employeeDepartments,
@@ -675,8 +676,9 @@ export async function getEmployeeLeaveLedger(
     )
     .orderBy(desc(leaveTransactions.effectiveOn), desc(leaveTransactions.createdAt));
   const requests = await db
-    .select()
+    .select({ ...getTableColumns(leaveRequests), approvalCaseId: approvalCases.id })
     .from(leaveRequests)
+    .leftJoin(approvalCases, eq(approvalCases.leaveRequestId, leaveRequests.id))
     .where(
       and(
         eq(leaveRequests.organizationId, actor.organizationId),

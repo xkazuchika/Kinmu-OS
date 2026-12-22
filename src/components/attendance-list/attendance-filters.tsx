@@ -102,6 +102,7 @@ export function AttendanceFilters({
           >
             <option value="">すべて</option>
             <option value="pending">審査待ち</option>
+            <option value="returned">差し戻し</option>
             <option value="approved">承認済み</option>
             <option value="rejected">却下</option>
             <option value="cancelled">取消済み</option>

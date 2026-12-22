@@ -505,7 +505,14 @@ export async function cancelLeaveRequest(db: AppDatabase, actor: SessionActor, r
       await assertAttendanceMonthOpen(transaction, actor.organizationId, day.workDate);
     const [cancelled] = await transaction
       .update(leaveRequests)
-      .set({ cancelledAt: new Date(), status: "cancelled", updatedAt: new Date() })
+      // A returned request still carries its reviewer; a cancelled one has none. The comment stays.
+      .set({
+        cancelledAt: new Date(),
+        reviewedAt: null,
+        reviewerUserId: null,
+        status: "cancelled",
+        updatedAt: new Date(),
+      })
       .where(
         and(
           eq(leaveRequests.id, request.id),

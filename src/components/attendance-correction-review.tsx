@@ -15,7 +15,7 @@ import {
 } from "@/components/ui";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatTime, formatWorkDate } from "@/lib/date-format";
-import { correctionStatusLabels, punchTypeLabels } from "@/lib/display-labels";
+import { requestStatusLabels, punchTypeLabels } from "@/lib/display-labels";
 
 type Status = "approved" | "cancelled" | "pending" | "rejected" | "returned";
 type RequestRow = {
@@ -201,7 +201,7 @@ export function AttendanceCorrectionReview({
             value={filterStatus}
           >
             <option value="">すべて</option>
-            {Object.entries(correctionStatusLabels).map(([value, label]) => (
+            {Object.entries(requestStatusLabels).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
@@ -243,7 +243,7 @@ export function AttendanceCorrectionReview({
                       <time dateTime={request.workDate}>{formatWorkDate(request.workDate)}</time>
                     </span>
                     <span className={`status-pill status-pill--${request.status}`}>
-                      {correctionStatusLabels[request.status]}
+                      {requestStatusLabels[request.status]}
                     </span>
                     <small>{request.reason}</small>
                   </button>
@@ -270,7 +270,7 @@ export function AttendanceCorrectionReview({
                   <strong>{formatWorkDate(detail.request.workDate)}</strong>
                 </div>
                 <span className={`status-pill status-pill--${detail.request.status}`}>
-                  {correctionStatusLabels[detail.request.status]}
+                  {requestStatusLabels[detail.request.status]}
                 </span>
               </header>
               <div className="review-reason">

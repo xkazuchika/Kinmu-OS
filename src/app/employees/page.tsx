@@ -232,7 +232,7 @@ export default function EmployeesPage() {
               <option value="other">その他</option>
             </SelectField>
             <SelectField defaultValue="active" id="employee-status" label="在籍状態" name="status">
-              <option value="scheduled">予定入社</option>
+              <option value="scheduled">入社予定</option>
               <option value="active">在籍</option>
               <option value="on_leave">休職</option>
               <option value="terminated">退職</option>

@@ -1,3 +1,4 @@
+import { approvalCaseStatuses } from "@/lib/approval-types";
 import { AttendanceError, listManagedAttendance } from "@/lib/attendance";
 import { AuthorizationError, requireActor, requirePermission } from "@/lib/authorization";
 import { getDatabase } from "@/lib/db/client";
@@ -17,9 +18,8 @@ export async function GET(request: Request) {
       url.searchParams.get("month") ?? (await organizationMonth(database, actor.organizationId));
     const status = url.searchParams.get("status");
     const requestStatus = url.searchParams.get("requestStatus");
-    const requestStatuses = ["approved", "cancelled", "pending", "rejected"] as const;
     const overtimeRequestStatus = requestStatus
-      ? requestStatuses.find((candidate) => candidate === requestStatus)
+      ? approvalCaseStatuses.find((candidate) => candidate === requestStatus)
       : undefined;
     if (requestStatus && !overtimeRequestStatus) {
       throw new AttendanceError("残業申請の状態が正しくありません。");
