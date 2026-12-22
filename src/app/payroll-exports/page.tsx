@@ -8,6 +8,7 @@ import { EmptyState, Field, PageHeader, Toast } from "@/components/ui";
 import type { PayrollProfile, PayrollProfileVersion, PayrollRun } from "@/lib/payroll-ui-types";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDateTime } from "@/lib/date-format";
+import { currentMonth } from "@/lib/time";
 
 type Closing = {
   payrollExport: {
@@ -19,7 +20,6 @@ type Closing = {
   period: { currentRevision: number | null; status: "closed" | "open" };
 };
 
-const currentMonth = () => new Date().toISOString().slice(0, 7);
 const statusCopy = {
   generated: ["出力済み", "success"],
   month_open: ["月次締めが必要", "warning"],
@@ -28,7 +28,7 @@ const statusCopy = {
 
 export default function PayrollExportHomePage() {
   const timezone = useOrganizationTimezone();
-  const [month, setMonth] = useState(currentMonth());
+  const [month, setMonth] = useState(() => currentMonth(timezone));
   const [closing, setClosing] = useState<Closing>();
   const [profiles, setProfiles] = useState<PayrollProfile[]>([]);
   const [version, setVersion] = useState<PayrollProfileVersion>();

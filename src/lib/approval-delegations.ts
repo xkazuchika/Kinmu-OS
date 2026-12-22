@@ -14,6 +14,9 @@ import {
   users,
 } from "@/lib/db/schema";
 import { ApprovalRouteConflictError, ApprovalRouteValidationError } from "@/lib/approval-routing";
+import { formatDateTimeRange } from "@/lib/date-format";
+import { organizationTimezone } from "@/lib/organization-time";
+import { localDateTimeToInstant, TimeValidationError } from "@/lib/time";
 
 type DelegationInput = Readonly<{
   delegateApproverUserId: string;
@@ -25,7 +28,21 @@ type DelegationInput = Readonly<{
   startsAt: Date | string;
 }>;
 
-function parsedDate(value: Date | string, label: string) {
+/**
+ * A time without an offset is the organization's wall clock, as typed on the
+ * screen; only a value with an explicit offset is taken as that instant.
+ */
+function parsedDate(value: Date | string, label: string, timezone: string) {
+  if (typeof value === "string" && !/T.*(?:Z|[+-]\d{2}:?\d{2})$/.test(value)) {
+    try {
+      return localDateTimeToInstant(value, timezone, label);
+    } catch (error) {
+      if (error instanceof TimeValidationError) {
+        throw new ApprovalRouteValidationError(error.message);
+      }
+      throw error;
+    }
+  }
   const result = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(result.getTime())) {
     throw new ApprovalRouteValidationError(`${label}が正しくありません。`);
@@ -33,9 +50,9 @@ function parsedDate(value: Date | string, label: string) {
   return result;
 }
 
-function normalize(input: DelegationInput) {
-  const startsAt = parsedDate(input.startsAt, "引継ぎ開始日時");
-  const endsAt = parsedDate(input.endsAt, "引継ぎ終了日時");
+function normalize(input: DelegationInput, timezone: string) {
+  const startsAt = parsedDate(input.startsAt, "引継ぎ開始日時", timezone);
+  const endsAt = parsedDate(input.endsAt, "引継ぎ終了日時", timezone);
   if (endsAt <= startsAt) {
     throw new ApprovalRouteValidationError("引継ぎ終了は開始より後にしてください。");
   }
@@ -125,6 +142,7 @@ async function assertNoOverlap(
   db: Pick<AppDatabase, "select">,
   organizationId: string,
   input: ReturnType<typeof normalize>,
+  timezone: string,
 ) {
   const [overlap] = await db
     .select({ endsAt: approvalDelegations.endsAt, startsAt: approvalDelegations.startsAt })
@@ -142,7 +160,7 @@ async function assertNoOverlap(
     .limit(1);
   if (overlap) {
     throw new ApprovalRouteValidationError(
-      `既存の引継ぎ（${overlap.startsAt.toLocaleString("ja-JP")}〜${overlap.endsAt.toLocaleString("ja-JP")}）と重複します。`,
+      `既存の引継ぎ（${formatDateTimeRange(overlap.startsAt, overlap.endsAt, timezone)}）と重複します。`,
     );
   }
 }
@@ -174,7 +192,8 @@ export async function previewDelegationCases(
   input: DelegationInput,
 ) {
   requirePermission(actor, "approvals:manage");
-  const normalized = normalize(input);
+  const timezone = await organizationTimezone(db, actor.organizationId);
+  const normalized = normalize(input, timezone);
   await validateReferences(db, actor.organizationId, normalized);
   const rows = await db
     .select({
@@ -204,14 +223,15 @@ export async function createApprovalDelegation(
   input: DelegationInput & { reassignCaseIds?: readonly string[] },
 ) {
   requirePermission(actor, "approvals:manage");
-  const normalized = normalize(input);
+  const timezone = await organizationTimezone(db, actor.organizationId);
+  const normalized = normalize(input, timezone);
   const selectedIds = [...new Set(input.reassignCaseIds ?? [])];
   return db.transaction(async (transaction) => {
     await transaction.execute(
       sql`SELECT pg_advisory_xact_lock(hashtext(${`${actor.organizationId}:${normalized.departmentId}:${normalized.requestType}:${normalized.originalApproverUserId}`}))`,
     );
     await validateReferences(transaction, actor.organizationId, normalized);
-    await assertNoOverlap(transaction, actor.organizationId, normalized);
+    await assertNoOverlap(transaction, actor.organizationId, normalized, timezone);
     const [delegation] = await transaction
       .insert(approvalDelegations)
       .values({

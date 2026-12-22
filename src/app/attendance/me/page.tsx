@@ -6,8 +6,9 @@ import { AttendanceCorrectionPanel } from "@/components/attendance-correction-pa
 import { EmptyState, Field, PageHeader, SubjectContext } from "@/components/ui";
 import { getMonthlyAttendance } from "@/lib/attendance";
 import { listOwnAttendanceCorrections } from "@/lib/attendance-corrections";
-import { sessionForToken, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { shellSessionForToken, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { getDatabase } from "@/lib/db/client";
+import { currentMonth } from "@/lib/time";
 
 function hours(minutes: number | null) {
   if (minutes === null) return "—";
@@ -21,7 +22,7 @@ export default async function MyAttendancePage({
 }) {
   const database = getDatabase();
   const cookieStore = await cookies();
-  const actor = await sessionForToken(database, cookieStore.get(SESSION_COOKIE_NAME)?.value);
+  const actor = await shellSessionForToken(database, cookieStore.get(SESSION_COOKIE_NAME)?.value);
   if (!actor) redirect("/login");
   const parameters = await searchParams;
   const requestedMonth = parameters.month;
@@ -30,7 +31,7 @@ export default async function MyAttendancePage({
     : undefined;
   const month = /^\d{4}-\d{2}$/.test(requestedMonth ?? "")
     ? requestedMonth!
-    : new Date().toISOString().slice(0, 7);
+    : currentMonth(actor.organizationTimezone);
   const [attendance, corrections] = await Promise.all([
     getMonthlyAttendance(database, actor, month),
     listOwnAttendanceCorrections(database, actor),

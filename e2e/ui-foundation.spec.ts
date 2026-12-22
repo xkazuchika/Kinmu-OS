@@ -1439,11 +1439,19 @@ test("proxy attendance correction is returned, revised, approved, and closed thr
 }) => {
   const consoleProblems = collectConsoleProblems(page);
   const scenarioStamp = Date.now();
-  const workDate = `2026-${String((scenarioStamp % 5) + 1).padStart(2, "0")}-${String(
-    (Math.floor(scenarioStamp / 5) % 20) + 1,
-  ).padStart(2, "0")}`;
-
   await login(page, hrAdmin.email, hrAdmin.password);
+  // This scenario closes its month, so on data kept from an earlier run pick one still open.
+  let targetMonth: string | undefined;
+  for (let offset = 0; offset < 5 && !targetMonth; offset += 1) {
+    const month = `2026-${String(((scenarioStamp + offset) % 5) + 1).padStart(2, "0")}`;
+    const state = (await (
+      await page.request.get(`/api/attendance/closing?month=${month}`)
+    ).json()) as { closing: { period: { status: "closed" | "open" } } };
+    if (state.closing.period.status === "open") targetMonth = month;
+  }
+  expect(targetMonth, "a month that is not closed yet").toBeTruthy();
+  const workDate = `${targetMonth}-${String((Math.floor(scenarioStamp / 5) % 20) + 1).padStart(2, "0")}`;
+
   const [usersResponse, departmentsResponse, employeesResponse] = await Promise.all([
     page.request.get("/api/users"),
     page.request.get("/api/departments"),
@@ -1499,19 +1507,26 @@ test("proxy attendance correction is returned, revised, approved, and closed thr
     expect(routeResponse.status()).toBe(201);
   }
 
-  const proxyResponse = await page.request.post("/api/attendance/corrections", {
-    data: {
-      employeeId: targetEmployee!.id,
-      entries: [
-        { occurredAt: `${workDate}T00:00:00.000Z`, type: "clock_in" },
-        { occurredAt: `${workDate}T09:00:00.000Z`, type: "clock_out" },
-      ],
-      proxyReason: "本人から電話で依頼を受けたため",
-      reason: "代理作成から差し戻し・再申請までを確認",
-      workDate,
-    },
-  });
-  expect(proxyResponse.status()).toBe(201);
+  // The browser runs in UTC; the times typed here are the organization's (Asia/Tokyo).
+  await page.setViewportSize({ height: 900, width: 320 });
+  await page.goto("/approvals/proxy");
+  await page.getByRole("combobox", { name: "対象従業員" }).selectOption(targetEmployee!.id);
+  await page.getByLabel("代理作成理由").fill("本人から電話で依頼を受けたため");
+  await page.getByLabel("勤務日").fill(workDate);
+  await page.getByLabel("出勤時刻").fill(`${workDate}T09:00`);
+  await page.getByLabel("退勤時刻").fill(`${workDate}T18:00`);
+  await page.getByLabel("申請理由").fill("代理作成から差し戻し・再申請までを確認");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  const proxyRequest = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/attendance/corrections") &&
+      response.request().method() === "POST",
+  );
+  await page.locator(".approval-proxy-form").getByRole("button").click();
+  expect((await proxyRequest).status()).toBe(201);
+  await page.setViewportSize({ height: 900, width: 1280 });
 
   await login(page, approver.email, approver.password);
   await page.goto("/approvals?status=pending&requestType=attendance_correction");
@@ -1523,6 +1538,8 @@ test("proxy attendance correction is returned, revised, approved, and closed thr
   await pendingRow.getByRole("link", { name: "内容を確認して審査" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "勤怠修正の確認" })).toBeVisible();
   await expect(page.getByText("管理者による代理作成")).toBeVisible();
+  await expect(page.getByText(/(^|[^\d:])9:00($|[^\d])/).first()).toBeVisible();
+  await expect(page.getByText(/18:00/).first()).toBeVisible();
   await page.getByLabel("審査コメント").fill("退勤時刻の根拠を確認して再申請してください。");
   await page.getByRole("button", { name: "修正を依頼して差し戻す" }).click();
   const returnDialog = page.getByRole("alertdialog", {
@@ -1541,10 +1558,25 @@ test("proxy attendance correction is returned, revised, approved, and closed thr
   await expect(returnedRow).toHaveCount(1);
   await returnedRow.getByRole("link", { name: "修正・再申請する" }).click();
   await expect(page.getByText("退勤時刻の根拠を確認して再申請してください。")).toBeVisible();
+  await expect(page.locator("#entry-time-0")).toHaveValue(`${workDate}T09:00`);
+  await expect(page.locator("#entry-time-1")).toHaveValue(`${workDate}T18:00`);
+  await page.setViewportSize({ height: 900, width: 320 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.setViewportSize({ height: 900, width: 1280 });
   await page.getByLabel("申請理由").fill("本人確認済み。退勤記録を再確認しました。");
   await page.getByRole("button", { name: "修正内容を再申請" }).click();
   await expect(page.getByText("修正内容を再申請しました。")).toBeVisible();
   await expect(page.getByText("第2版", { exact: true })).toBeVisible();
+  const resubmitted = (await (
+    await page.request.get(`/api/requests/${page.url().match(/requests\/([0-9a-f-]{36})/)![1]}`)
+  ).json()) as { detail: { domain: { entries: Array<{ kind: string; occurredAt: string }> } } };
+  expect(
+    resubmitted.detail.domain.entries
+      .filter((entry) => entry.kind === "requested")
+      .map((entry) => entry.occurredAt),
+  ).toEqual([`${workDate}T00:00:00.000Z`, `${workDate}T09:00:00.000Z`]);
   await page.getByRole("link", { name: "要対応一覧へ戻る" }).click();
   await expect(page).toHaveURL(
     new RegExp(`/action-items\\?kind=returned_request&month=${workDate.slice(0, 7)}$`),
@@ -2006,5 +2038,86 @@ test("audit log reads in business terms and can be narrowed by name", async ({ p
   await approvalRow.locator('td[data-label="対象"] a').click();
   await expect(page).toHaveURL(/\/approvals\/[0-9a-f-]{36}$/);
   await expect(page.locator("main h1").first()).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("screens open on the organization's date before 9:00 in Tokyo", async ({ page }) => {
+  await page.setViewportSize({ height: 900, width: 1280 });
+  await login(page, hrAdmin.email, hrAdmin.password);
+  // 2027-01-01 08:00 in Tokyo; the UTC browser still shows December 31.
+  await page.clock.setFixedTime(new Date("2026-12-31T23:00:00.000Z"));
+  await page.getByRole("link", { name: "給与連携を開く" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "給与連携" })).toBeVisible();
+  await expect(page.locator('input[type="month"]')).toHaveValue("2027-01");
+  await page.setViewportSize({ height: 900, width: 320 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+
+  await page.setViewportSize({ height: 900, width: 1280 });
+  await login(page, employee.email, employee.password);
+  const ledger = page.waitForRequest((request) => request.url().includes("/api/leave/ledger"));
+  await page.locator('.employee-attention-list a[href="/leave"]').click();
+  expect((await ledger).url()).toContain("asOf=2027-01-01");
+  await expect(page.getByLabel("開始日")).toHaveValue("2027-01-01");
+  await expect(page.getByLabel("終了日")).toHaveValue("2027-01-01");
+  await page.setViewportSize({ height: 900, width: 320 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+});
+
+test("approval delegation keeps the times typed by the administrator", async ({ page }) => {
+  // A date of its own, so repeated runs against the same data do not overlap.
+  const start = new Date(
+    Date.UTC(2030, 0, 1) + (Math.floor(Date.now() / 1000) % 9000) * 86_400_000,
+  );
+  const day = start.toISOString().slice(0, 10);
+  await login(page, hrAdmin.email, hrAdmin.password);
+  await page.setViewportSize({ height: 900, width: 320 });
+  await page.goto("/settings/approval-delegations");
+  await expect(page.locator("#departmentId option")).not.toHaveCount(1);
+  await page.locator("#departmentId").selectOption({ label: "UI検証部" });
+  await page.locator("#requestType").selectOption({ label: "休暇" });
+  await page.locator("#originalApproverUserId").selectOption({ label: "管理 太郎" });
+  await page.locator("#delegateApproverUserId").selectOption({ label: "承認 担当子" });
+  await page.getByLabel("開始日時").fill(`${day}T09:00`);
+  await page.getByLabel("終了日時").fill(`${day}T18:00`);
+  await page.getByLabel("引継ぎ理由").fill("終日不在のため");
+  await page.getByRole("button", { name: "対象件数を確認" }).click();
+  await page.getByRole("button", { name: "引継ぎを保存" }).click();
+  const list = page.getByRole("table", { name: "承認引継ぎ一覧" });
+  await expect(list).toContainText(`${formatWorkDate(day)} 9:00〜${formatWorkDate(day)} 18:00`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+
+  await page.getByRole("button", { name: "対象件数を確認" }).click();
+  await page.getByRole("button", { name: "引継ぎを保存" }).click();
+  await expect(page.getByText(/既存の引継ぎ（.+ 9:00〜.+ 18:00）と重複します。/)).toBeVisible();
+});
+
+test("employee home describes today's schedule once the calendar and rule are set", async ({
+  page,
+}) => {
+  const problems = collectConsoleProblems(page);
+  await page.setViewportSize({ height: 720, width: 320 });
+  await login(page, employee.email, employee.password);
+  const section = page
+    .locator("section.home-section")
+    .filter({ has: page.getByRole("heading", { level: 2, name: "今日の予定" }) });
+  const today = new Date(Date.now() + 9 * 60 * 60 * 1000);
+  await expect(section).toContainText(formatWorkDate(today.toISOString().slice(0, 10)));
+  if (today.getUTCDay() === 0 || today.getUTCDay() === 6) {
+    await expect(section).toContainText("今日は休日です");
+  } else {
+    await expect(section).toContainText("9:00〜18:00");
+    await expect(section).toContainText("8時間");
+  }
+  await expect(page.getByText("勤務ルールが未設定です")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v0111-home-320.png" });
   expect(problems).toEqual([]);
 });

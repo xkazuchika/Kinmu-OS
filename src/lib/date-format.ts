@@ -120,6 +120,18 @@ export function formatTimeRange(
   return `${formatTime(start, timezone, baseDate)}〜${formatTime(end, timezone, baseDate)}`;
 }
 
+/** "9:00" for a stored clock time (`HH:mm`), matching formatted instants. */
+export function formatClockTime(time: string): string {
+  const match = /^(\d{1,2}):(\d{2})/.exec(time);
+  return match ? `${Number(match[1])}:${match[2]}` : "—";
+}
+
+/** "9:00〜18:00", or "22:00〜翌6:00" when the shift ends on the next day. */
+export function formatClockTimeRange(startTime: string, endTime: string): string {
+  const nextDay = endTime.slice(0, 5) <= startTime.slice(0, 5) ? "翌" : "";
+  return `${formatClockTime(startTime)}〜${nextDay}${formatClockTime(endTime)}`;
+}
+
 /** "2026年12月21日(月)" for a work date (`YYYY-MM-DD`), without timezone conversion. */
 export function formatWorkDate(workDate: string): string {
   const parts = workDateParts(workDate);

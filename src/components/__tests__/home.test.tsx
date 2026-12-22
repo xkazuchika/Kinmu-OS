@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ActionSummaryList } from "@/components/action-items-panel";
 import { EmployeeHome } from "@/components/home/employee-home";
 import { TimeCard } from "@/components/time-card";
+import type { TodaySchedule } from "@/lib/today-schedule";
 
 describe("home action summary", () => {
   it("lists open exceptions as row links with tone and keeps zero counts quiet", () => {
@@ -134,5 +135,66 @@ describe("employee home", () => {
 
     expect(html).toContain("今月の勤務実績はまだありません");
     expect(html).not.toContain("recent-days__date");
+  });
+
+  const home = (schedule?: TodaySchedule) =>
+    renderToStaticMarkup(
+      <EmployeeHome
+        attendance={attendance}
+        attention={{ corrections: 0, leave: 0, overtime: 0 }}
+        dateLabel="2026年12月24日(木)"
+        schedule={schedule}
+      />,
+    );
+  const work = {
+    breakMinutes: 60,
+    endTime: "18:00",
+    halfDayLeaveName: null,
+    kind: "work" as const,
+    name: null,
+    scheduledMinutes: 480,
+    startTime: "09:00",
+  };
+
+  it("shows today's scheduled hours without asking for a setup that is already done", () => {
+    const html = home(work);
+    expect(html).toContain("9:00〜18:00");
+    expect(html).toContain("1時間");
+    expect(html).toContain("8時間");
+    expect(html).not.toContain("未設定");
+    expect(html).not.toContain("依頼してください");
+    expect(home({ ...work, endTime: "06:00", startTime: "22:00" })).toContain("22:00〜翌6:00");
+    expect(home({ ...work, name: "臨時勤務日" })).toContain("臨時勤務日");
+  });
+
+  it("names days off and approved leave without a warning tone", () => {
+    const pages = [
+      [home({ kind: "day_off", name: "創立記念日" }), "今日は休日です", "創立記念日"],
+      [
+        home({ kind: "leave", leaveName: "年次有給休暇" }),
+        "今日は休暇です",
+        "年次有給休暇（全日）",
+      ],
+      [home({ ...work, halfDayLeaveName: "年次有給休暇" }), "9:00〜18:00", "年次有給休暇（半日）"],
+    ];
+    for (const [html, ...texts] of pages) {
+      for (const text of texts) expect(html).toContain(text);
+      expect(html).not.toMatch(/data-tone="(danger|warning)"|data-state="attention"/);
+    }
+  });
+
+  it("asks only for the setup that is missing", () => {
+    expect(home({ kind: "no_work_rule" })).toContain("勤務ルールが未設定です");
+    const inactive = home({ kind: "calendar_inactive" });
+    expect(inactive).toContain("勤務カレンダーが有効になっていません");
+    expect(inactive).not.toContain("勤務ルール");
+    expect(home({ kind: "no_employee" })).toContain("従業員情報が紐付いていません");
+    expect(home({ kind: "not_employed" })).toContain("在籍期間外");
+  });
+
+  it("keeps punching available when the schedule could not be read", () => {
+    const html = home();
+    expect(html).toContain("今日の予定を表示できませんでした");
+    expect(html).toContain("出勤する");
   });
 });

@@ -1,6 +1,7 @@
 import { domainErrorResponse } from "@/lib/api-errors";
 import { requireActor } from "@/lib/authorization";
 import { getDatabase } from "@/lib/db/client";
+import { organizationToday } from "@/lib/organization-time";
 import {
   getEmployeeLeaveLedger,
   getOwnLeaveLedger,
@@ -12,7 +13,8 @@ export async function GET(request: Request) {
     const database = getDatabase();
     const actor = await requireActor(database, request);
     const url = new URL(request.url);
-    const asOf = url.searchParams.get("asOf") ?? new Date().toISOString().slice(0, 10);
+    const asOf =
+      url.searchParams.get("asOf") ?? (await organizationToday(database, actor.organizationId));
     const employeeId = url.searchParams.get("employeeId") || undefined;
     if (actor.role === "employee") {
       return Response.json(await getOwnLeaveLedger(database, actor, asOf));

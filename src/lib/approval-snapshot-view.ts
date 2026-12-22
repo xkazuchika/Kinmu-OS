@@ -4,7 +4,13 @@
  * internal identifiers. Keys that no definition knows about are kept aside as
  * "other recorded items" instead of being guessed at.
  */
-import { formatDuration, formatTime, formatTimeRange, formatWorkDate } from "@/lib/date-format";
+import {
+  formatClockTime,
+  formatDuration,
+  formatTime,
+  formatTimeRange,
+  formatWorkDate,
+} from "@/lib/date-format";
 import { punchTypeLabels } from "@/lib/display-labels";
 
 export type ApprovalRequestType = "attendance_correction" | "holiday_work" | "leave" | "overtime";
@@ -72,8 +78,9 @@ function list(value: unknown): Snapshot[] {
 
 /** "09:00" → "9:00" so stored clock times match formatted instants. */
 function clockTime(value: unknown): string | undefined {
-  const match = typeof value === "string" ? /^(\d{1,2}):(\d{2})/.exec(value) : null;
-  return match ? `${Number(match[1])}:${match[2]}` : undefined;
+  return typeof value === "string" && /^\d{1,2}:\d{2}/.test(value)
+    ? formatClockTime(value)
+    : undefined;
 }
 
 function row(key: string, label: string, ...lines: Array<string | undefined>): SnapshotRow {

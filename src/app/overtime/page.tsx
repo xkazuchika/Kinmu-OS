@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { useUnsavedChanges } from "@/components/form-state";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
 import {
   AsyncButton,
   Button,
@@ -20,6 +21,7 @@ import {
   Toast,
 } from "@/components/ui";
 import { formatWorkDate } from "@/lib/date-format";
+import { currentWorkDate } from "@/lib/time";
 
 type RequestStatus = "approved" | "cancelled" | "pending" | "rejected";
 type RequestKind = "holiday_work" | "overtime";
@@ -80,13 +82,13 @@ const kindLabels: Record<RequestKind, string> = {
   holiday_work: "休日出勤",
   overtime: "残業",
 };
-const today = () => new Date().toISOString().slice(0, 10);
 
 async function payload(response: Response) {
   return (await response.json()) as Record<string, unknown>;
 }
 
 export default function OvertimePage() {
+  const today = currentWorkDate(useOrganizationTimezone());
   const previewButtonRef = useRef<HTMLButtonElement>(null);
   const [requests, setRequests] = useState<OvertimeRequest[]>([]);
   const [policy, setPolicy] = useState<Policy | null>();
@@ -101,7 +103,7 @@ export default function OvertimePage() {
   useUnsavedChanges(dirty);
 
   const load = useCallback(async () => {
-    const parameters = new URLSearchParams({ policyDate: today() });
+    const parameters = new URLSearchParams({ policyDate: today });
     if (status) parameters.set("status", status);
     const response = await fetch(`/api/overtime/requests?${parameters}`);
     const result = await payload(response);
@@ -112,7 +114,7 @@ export default function OvertimePage() {
     setRequests((result.requests as OvertimeRequest[]) ?? []);
     setPolicy((result.policy as Policy | null) ?? null);
     setError(undefined);
-  }, [status]);
+  }, [status, today]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -260,7 +262,7 @@ export default function OvertimePage() {
         </div>
         <form className="feature-form" onChange={() => setDirty(true)} onSubmit={previewRequest}>
           <Field
-            defaultValue={today()}
+            defaultValue={today}
             description="勤務予定を確認する基準日です。"
             id="overtime-date"
             label="勤務日"

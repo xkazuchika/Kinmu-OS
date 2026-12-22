@@ -2,7 +2,6 @@ import {
   AttendanceClosingConflictError,
   AttendanceClosingValidationError,
   closeAttendanceMonth,
-  currentMonthInTimezone,
   getAttendanceMonthStatus,
   inspectAttendanceMonth,
   isEndedAttendanceMonth,
@@ -11,9 +10,9 @@ import {
 } from "@/lib/attendance-closing";
 import { AuthorizationError, requireActor, requirePermission } from "@/lib/authorization";
 import { getDatabase } from "@/lib/db/client";
-import { organizations } from "@/lib/db/schema";
-import { eq } from "drizzle-orm";
+import { organizationTimezone } from "@/lib/organization-time";
 import { getPayrollExportMonthState } from "@/lib/payroll-export-runs";
+import { currentMonth } from "@/lib/time";
 
 async function context(request: Request) {
   const database = getDatabase();
@@ -36,14 +35,10 @@ function errorResponse(error: unknown) {
 export async function GET(request: Request) {
   try {
     const { actor, database } = await context(request);
+    const timezone = await organizationTimezone(database, actor.organizationId);
     const month = validateTargetMonth(
-      new URL(request.url).searchParams.get("month") ?? new Date().toISOString().slice(0, 7),
+      new URL(request.url).searchParams.get("month") ?? currentMonth(timezone),
     );
-    const [organization] = await database
-      .select({ timezone: organizations.timezone })
-      .from(organizations)
-      .where(eq(organizations.id, actor.organizationId))
-      .limit(1);
     const [period, inspection, payrollExport] = await Promise.all([
       getAttendanceMonthStatus(database, actor.organizationId, month),
       inspectAttendanceMonth(database, actor.organizationId, month),
@@ -52,8 +47,8 @@ export async function GET(request: Request) {
     return Response.json({
       closing: {
         ...inspection,
-        currentMonth: currentMonthInTimezone(organization.timezone),
-        ended: isEndedAttendanceMonth(month, organization.timezone),
+        currentMonth: currentMonth(timezone),
+        ended: isEndedAttendanceMonth(month, timezone),
         month,
         payrollExport,
         period,

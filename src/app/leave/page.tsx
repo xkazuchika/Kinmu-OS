@@ -23,6 +23,7 @@ import {
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDate, formatWorkDate } from "@/lib/date-format";
 import { leaveTransactionKindLabels } from "@/lib/display-labels";
+import { currentWorkDate } from "@/lib/time";
 import { viewFromSearch } from "@/lib/view-tabs";
 
 const leaveViews = ["apply", "history"] as const;
@@ -86,7 +87,6 @@ const statusLabels: Record<LeaveRequest["status"], string> = {
   rejected: "却下",
 };
 const days = (units: number) => `${units / 2}日`;
-const today = () => new Date().toISOString().slice(0, 10);
 
 async function responsePayload(response: Response) {
   return (await response.json()) as Record<string, unknown>;
@@ -94,6 +94,7 @@ async function responsePayload(response: Response) {
 
 export default function MyLeavePage() {
   const timezone = useOrganizationTimezone();
+  const today = currentWorkDate(timezone);
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
   const [balances, setBalances] = useState<Balance[]>([]);
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
@@ -124,7 +125,7 @@ export default function MyLeavePage() {
   const load = useCallback(async () => {
     const [typeResponse, ledgerResponse] = await Promise.all([
       fetch("/api/leave/types"),
-      fetch(`/api/leave/ledger?asOf=${today()}`),
+      fetch(`/api/leave/ledger?asOf=${today}`),
     ]);
     const [typePayload, ledgerPayload] = await Promise.all([
       responsePayload(typeResponse),
@@ -141,7 +142,7 @@ export default function MyLeavePage() {
     setRequests((ledgerPayload.requests as LeaveRequest[]) ?? []);
     setTransactions((ledgerPayload.transactions as Transaction[]) ?? []);
     setError(undefined);
-  }, []);
+  }, [today]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -349,7 +350,7 @@ export default function MyLeavePage() {
               <option value="half_day">半日</option>
             </SelectField>
             <Field
-              defaultValue={actionContext.date || today()}
+              defaultValue={actionContext.date || today}
               description="休日は送信前の確認で自動的に除外されます。"
               id="request-from"
               label="開始日"
@@ -358,7 +359,7 @@ export default function MyLeavePage() {
               type="date"
             />
             <Field
-              defaultValue={actionContext.date || today()}
+              defaultValue={actionContext.date || today}
               id="request-to"
               label="終了日"
               name="to"

@@ -4,6 +4,7 @@ import { recordAudit } from "@/lib/audit";
 import { listManagedAttendance } from "@/lib/attendance";
 import { AuthorizationError, requireActor, requirePermission } from "@/lib/authorization";
 import { getDatabase } from "@/lib/db/client";
+import { organizationMonth } from "@/lib/organization-time";
 import { departments, employeeDepartments, employees } from "@/lib/db/schema";
 import { csv } from "@/lib/reporting";
 import { listClosedAttendanceSnapshots } from "@/lib/attendance-closing";
@@ -53,7 +54,8 @@ export async function GET(request: Request, context: { params: Promise<{ kind: s
         ]),
       ]);
     } else if (kind === "attendance") {
-      const month = url.searchParams.get("month") ?? new Date().toISOString().slice(0, 7);
+      const month =
+        url.searchParams.get("month") ?? (await organizationMonth(database, actor.organizationId));
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
         return Response.json({ error: "対象月が正しくありません。" }, { status: 422 });
       const closed = await listClosedAttendanceSnapshots(database, actor.organizationId, month);

@@ -1669,6 +1669,12 @@ a:hover {
   margin: 0;
 }
 
+.home-section__context {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  margin: 0;
+}
+
 .work-summary {
   margin: 0;
 }

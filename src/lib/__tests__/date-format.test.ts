@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   dateTimeInputValue,
+  formatClockTimeRange,
   formatDate,
   formatDateTime,
   formatDateTimeRange,
@@ -18,6 +19,11 @@ import {
 const tokyo = "Asia/Tokyo";
 
 describe("organization timezone date formatting", () => {
+  it("renders stored clock times, marking a shift that ends the next day", () => {
+    expect(formatClockTimeRange("09:00", "18:00")).toBe("9:00〜18:00");
+    expect(formatClockTimeRange("22:00", "06:00")).toBe("22:00〜翌6:00");
+  });
+
   it("renders an instant in the organization timezone regardless of the host timezone", () => {
     // 2026-12-21 18:00 in Tokyo is 09:00 UTC.
     expect(formatDateTime("2026-12-21T09:00:00.000Z", tokyo)).toBe("2026年12月21日(月) 18:00");

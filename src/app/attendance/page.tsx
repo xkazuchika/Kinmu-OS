@@ -35,16 +35,17 @@ import {
   type AttendanceListContext,
 } from "@/lib/attendance-list-filters";
 import { formatYearMonth } from "@/lib/date-format";
+import { currentMonth } from "@/lib/time";
 
 const pageSize = 50;
 
 export default function AttendanceManagementPage() {
   const timezone = useOrganizationTimezone();
-  const [currentMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [thisMonth] = useState(() => currentMonth(timezone));
   const [filters, setFilters] = useState<Filters>({
     departmentId: "",
     employeeId: "",
-    month: currentMonth,
+    month: thisMonth,
     overtimeStatus: "",
     requestStatus: "",
     status: "",
@@ -112,10 +113,7 @@ export default function AttendanceManagementPage() {
   }
 
   useEffect(() => {
-    const parsed = parseAttendanceFilters(
-      new URLSearchParams(window.location.search),
-      currentMonth,
-    );
+    const parsed = parseAttendanceFilters(new URLSearchParams(window.location.search), thisMonth);
     const timer = window.setTimeout(() => {
       setFilters(parsed.filters);
       setContext(parsed.context);

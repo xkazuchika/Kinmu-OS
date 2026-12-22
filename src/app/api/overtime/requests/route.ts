@@ -1,6 +1,7 @@
 import { domainErrorResponse } from "@/lib/api-errors";
 import { requireActor } from "@/lib/authorization";
 import { getDatabase } from "@/lib/db/client";
+import { organizationToday } from "@/lib/organization-time";
 import {
   createOvertimeWorkRequest,
   listOwnOvertimeWorkRequests,
@@ -37,7 +38,9 @@ export async function GET(request: Request) {
       : undefined;
     if (requestedStatus && !status)
       throw new OvertimeRequestValidationError("状態が正しくありません。");
-    const policyDate = url.searchParams.get("policyDate") ?? new Date().toISOString().slice(0, 10);
+    const policyDate =
+      url.searchParams.get("policyDate") ??
+      (await organizationToday(database, actor.organizationId));
     const [requests, policy] = await Promise.all([
       listOwnOvertimeWorkRequests(database, actor, {
         from: url.searchParams.get("from") || undefined,

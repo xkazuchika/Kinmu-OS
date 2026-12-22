@@ -11,7 +11,7 @@ import {
   workCalendarPatterns,
 } from "@/lib/db/schema";
 import { DEFAULT_PAYROLL_EXPORT_PROFILE_CONFIG } from "@/lib/payroll-export-profile";
-import { TimeValidationError, validateOrganizationTimezone } from "@/lib/time";
+import { currentWorkDate, TimeValidationError, validateOrganizationTimezone } from "@/lib/time";
 
 const SETUP_LINK_LIFETIME_MS = 48 * 60 * 60 * 1000;
 const SETUP_LOCK_ID = 803_110;
@@ -97,7 +97,7 @@ export async function initializeOrganization(db: AppDatabase, input: InitialSetu
       .returning();
     await transaction.insert(workCalendarPatterns).values({
       createdByUserId: owner.id,
-      effectiveFrom: new Date().toISOString().slice(0, 10),
+      effectiveFrom: currentWorkDate(timezone),
       organizationId: organization.id,
     });
     await transaction.insert(payrollExportProfiles).values({

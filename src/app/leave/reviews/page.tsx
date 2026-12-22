@@ -15,6 +15,7 @@ import {
 } from "@/components/ui";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDateTime, formatWorkDate } from "@/lib/date-format";
+import { currentWorkDate } from "@/lib/time";
 
 type Employee = { displayName: string; employeeNumber: string; id: string };
 type RequestStatus = "approved" | "cancelled" | "pending" | "rejected";
@@ -53,7 +54,6 @@ const statusLabels: Record<RequestStatus, string> = {
   pending: "審査待ち",
   rejected: "却下",
 };
-const today = () => new Date().toISOString().slice(0, 10);
 const employeeLabel = (employees: Employee[], employeeId: string) => {
   const employee = employees.find((item) => item.id === employeeId);
   return employee ? `${employee.employeeNumber} ${employee.displayName}` : "従業員";
@@ -368,7 +368,7 @@ export default function LeaveReviewPage() {
             defaultValue={actionContext.date}
             id="absence-date"
             label="対象日"
-            max={today()}
+            max={currentWorkDate(timezone)}
             name="workDate"
             required
             type="date"

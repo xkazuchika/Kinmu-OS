@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { expectAuditLogsFullyDescribed } from "@/lib/__tests__/audit-log-coverage";
 import { and, eq, sql } from "drizzle-orm";
@@ -21,6 +21,8 @@ import {
   ApprovalRouteValidationError,
   resolveApprovalRoute,
 } from "@/lib/approval-routing";
+import { POST as delegationsPost } from "@/app/api/approvals/delegations/route";
+import { createSession, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { reviewApprovalCase } from "@/lib/approval-review";
 import { AuthorizationError, type SessionActor } from "@/lib/authorization";
 import {
@@ -28,7 +30,7 @@ import {
   createAttendanceCorrection,
   resubmitAttendanceCorrection,
 } from "@/lib/attendance-corrections";
-import { createDatabaseClient } from "@/lib/db/client";
+import { closeDatabase, createDatabaseClient } from "@/lib/db/client";
 import {
   approvalCases,
   approvalDelegations,
@@ -56,11 +58,13 @@ describeDatabase("approval routing and scoped inbox", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await expectAuditLogsFullyDescribed(client.db);
   });
 
   afterAll(async () => {
     await client.db.execute(sql`TRUNCATE TABLE organizations CASCADE`);
+    await closeDatabase();
     await client.close();
   });
 
@@ -252,6 +256,160 @@ describeDatabase("approval routing and scoped inbox", () => {
         requestType: "attendance_correction",
       }),
     ).rejects.toThrow(ApprovalRouteValidationError);
+  });
+
+  it("picks the department and route by the organization's date at submission", async () => {
+    const context = await fixture();
+    const [newDepartment] = await client.db
+      .insert(departments)
+      .values({ code: "DEV", name: "開発部", organizationId: context.organization.id })
+      .returning();
+    const route = {
+      departmentId: context.department.id,
+      requestType: "attendance_correction",
+    };
+    await createApprovalRoute(client.db, context.ownerActor, {
+      ...route,
+      approverUserId: context.approver.id,
+      effectiveFrom: "2026-01-01",
+      effectiveTo: "2026-11-30",
+    });
+    await createApprovalRoute(client.db, context.ownerActor, {
+      ...route,
+      approverUserId: context.otherApprover.id,
+      effectiveFrom: "2026-12-15",
+      effectiveTo: "2026-12-31",
+    });
+    const resolve = (submittedAt: string) =>
+      resolveApprovalRoute(client.db, {
+        employeeId: context.employee.id,
+        organizationId: context.organization.id,
+        requestType: "attendance_correction",
+        submittedAt: new Date(submittedAt),
+        submittedByUserId: context.employeeUser.id,
+      });
+
+    // The first route ends with November 30; December 1, 07:00 is already outside it.
+    expect(await resolve("2026-11-30T07:00:00+09:00")).toMatchObject({
+      assignedApproverUserId: context.approver.id,
+    });
+    expect(await resolve("2026-12-01T07:00:00+09:00")).toMatchObject({
+      assignedApproverUserId: null,
+      routeReason: "legacy_admin_pool",
+      submittedDepartmentId: context.department.id,
+    });
+    // The second starts with December 15, 00:00.
+    expect(await resolve("2026-12-14T23:59:00+09:00")).toMatchObject({
+      routeReason: "legacy_admin_pool",
+    });
+    expect(await resolve("2026-12-15T07:00:00+09:00")).toMatchObject({
+      assignedApproverUserId: context.otherApprover.id,
+    });
+
+    await client.db
+      .update(employeeDepartments)
+      .set({ endedOn: "2026-12-31" })
+      .where(eq(employeeDepartments.employeeId, context.employee.id));
+    await client.db.insert(employeeDepartments).values({
+      departmentId: newDepartment.id,
+      employeeId: context.employee.id,
+      isPrimary: true,
+      startedOn: "2027-01-01",
+    });
+    expect(await resolve("2026-12-31T23:59:00+09:00")).toMatchObject({
+      submittedDepartmentId: context.department.id,
+    });
+    expect(await resolve("2027-01-01T07:00:00+09:00")).toMatchObject({
+      submittedDepartmentId: newDepartment.id,
+    });
+  });
+
+  it("reads delegation times as the organization's wall clock on a UTC server", async () => {
+    vi.stubEnv("TZ", "UTC");
+    expect(new Date("2026-12-24T09:00").toISOString()).toBe("2026-12-24T09:00:00.000Z");
+    const context = await fixture();
+    await createApprovalRoute(client.db, context.ownerActor, {
+      approverUserId: context.approver.id,
+      departmentId: context.department.id,
+      effectiveFrom: "2026-01-01",
+      requestType: "attendance_correction",
+    });
+    const input = {
+      delegateApproverUserId: context.otherApprover.id,
+      departmentId: context.department.id,
+      endsAt: "2026-12-28T18:00",
+      originalApproverUserId: context.approver.id,
+      reason: "休暇中の承認引継ぎ",
+      requestType: "attendance_correction",
+      startsAt: "2026-12-24T09:00",
+    };
+    await createApprovalDelegation(client.db, context.ownerActor, input);
+    const [stored] = await client.db.select().from(approvalDelegations);
+    expect(stored.startsAt.toISOString()).toBe("2026-12-24T00:00:00.000Z");
+    expect(stored.endsAt.toISOString()).toBe("2026-12-28T09:00:00.000Z");
+
+    const assignee = async (submittedAt: string) =>
+      (
+        await resolveApprovalRoute(client.db, {
+          employeeId: context.employee.id,
+          organizationId: context.organization.id,
+          requestType: "attendance_correction",
+          submittedAt: new Date(submittedAt),
+          submittedByUserId: context.employeeUser.id,
+        })
+      ).assignedApproverUserId;
+    expect(await assignee("2026-12-24T08:59:00+09:00")).toBe(context.approver.id);
+    expect(await assignee("2026-12-24T09:00:00+09:00")).toBe(context.otherApprover.id);
+    expect(await assignee("2026-12-28T18:01:00+09:00")).toBe(context.approver.id);
+
+    await expect(
+      createApprovalDelegation(client.db, context.ownerActor, {
+        ...input,
+        startsAt: "2026-12-25T09:00",
+      }),
+    ).rejects.toThrow(
+      "既存の引継ぎ（2026年12月24日(木) 9:00〜2026年12月28日(月) 18:00）と重複します。",
+    );
+
+    // A value that names its own offset keeps meaning that instant.
+    await createApprovalDelegation(client.db, context.ownerActor, {
+      ...input,
+      endsAt: "2027-01-05T18:00:00+09:00",
+      startsAt: "2027-01-05T00:00:00Z",
+    });
+    const starts = await client.db
+      .select({ startsAt: approvalDelegations.startsAt })
+      .from(approvalDelegations);
+    expect(starts.map((row) => row.startsAt.toISOString())).toContain("2027-01-05T00:00:00.000Z");
+  });
+
+  it("rejects a delegation time that the organization's clock skips", async () => {
+    const context = await fixture();
+    await client.db
+      .update(organizations)
+      .set({ timezone: "America/New_York" })
+      .where(eq(organizations.id, context.organization.id));
+    const { token } = await createSession(client.db, context.owner.id);
+    const response = await delegationsPost(
+      new Request("http://localhost/api/approvals/delegations", {
+        body: JSON.stringify({
+          action: "preview",
+          delegateApproverUserId: context.otherApprover.id,
+          departmentId: context.department.id,
+          endsAt: "2027-03-15T09:00",
+          originalApproverUserId: context.approver.id,
+          reason: "夏時間の確認",
+          requestType: "attendance_correction",
+          startsAt: "2027-03-14T02:30",
+        }),
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
+        method: "POST",
+      }),
+    );
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({
+      error: "引継ぎ開始日時は組織タイムゾーンに存在しない日時です。",
+    });
   });
 
   it("shows approvers only their current assignments and hides all details of other cases", async () => {

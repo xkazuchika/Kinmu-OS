@@ -37,7 +37,7 @@ CI（`.github/workflows`）は整形 → マイグレーション → 型 → Li
 - **認証**: DB に保存するセッションと Cookie（`src/lib/auth.ts`）。役割は所有者・労務管理者・承認担当者・従業員。
 - **`src/proxy.ts`**: 変更系 API の送信元検査と、CSP（`default-src 'self'`）などのセキュリティヘッダーを付けます。外部の書体・CDN・解析には実行時に接続できないので、書体は `@fontsource/*` を同梱しています。
 - **DB**: Drizzle ORM と PostgreSQL 16。スキーマは `src/lib/db/schema.ts` の一か所で、マイグレーションは `drizzle/`。
-- **時刻**: 勤務日と日時は組織のタイムゾーンで扱います（`src/lib/time.ts` の `workDateFor` など）。表示は `src/lib/date-format.ts`、時刻は「9:02」の形です。
+- **時刻**: 勤務日と日時は組織のタイムゾーンで扱います（`src/lib/time.ts` の `workDateFor` など）。「今日」「今月」は `currentWorkDate`・`currentMonth`、`datetime-local` の値は `localDateTimeToInstant` で求めます。本番のサーバーは UTC で動くため、`new Date().toISOString().slice(…)` は Lint が禁止し、オフセットのない文字列を `new Date()` に渡すのも避けます。表示は `src/lib/date-format.ts`、時刻は「9:02」の形です。
 - **worker**: `src/workers/action-reminders.ts` が要対応の日次通知を作ります。本番では app・worker・migrator・db を `compose.production.yaml` で動かし、`scripts/update.sh` はビルド後に worker を止めて移行し、成功時だけ入れ替えます。
 
 ### 横断的な仕組み（変更時に複数ファイルが連動するもの）

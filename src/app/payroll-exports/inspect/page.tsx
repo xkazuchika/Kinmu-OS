@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { PayrollExportNav, PayrollStatus } from "@/components/payroll-export-nav";
 import {
   Button,
@@ -19,12 +20,12 @@ import type {
   PayrollProfileVersion,
 } from "@/lib/payroll-ui-types";
 import { formatYearMonth } from "@/lib/date-format";
-
-const currentMonth = () => new Date().toISOString().slice(0, 7);
+import { currentMonth } from "@/lib/time";
 
 export default function PayrollInspectPage() {
+  const timezone = useOrganizationTimezone();
   const generateButtonRef = useRef<HTMLButtonElement>(null);
-  const [month, setMonth] = useState(currentMonth());
+  const [month, setMonth] = useState(() => currentMonth(timezone));
   const [profiles, setProfiles] = useState<PayrollProfile[]>([]);
   const [versions, setVersions] = useState<PayrollProfileVersion[]>([]);
   const [profileId, setProfileId] = useState("");
@@ -63,7 +64,7 @@ export default function PayrollInspectPage() {
   useEffect(() => {
     const timer = window.setTimeout(async () => {
       const parameters = new URLSearchParams(window.location.search);
-      const requestedMonth = parameters.get("month") ?? currentMonth();
+      const requestedMonth = parameters.get("month") ?? currentMonth(timezone);
       const requestedProfileId = parameters.get("profileId") ?? "";
       const requestedVersionId = parameters.get("profileVersionId") ?? "";
       setMonth(requestedMonth);
@@ -84,7 +85,7 @@ export default function PayrollInspectPage() {
       if (versionProfile) await loadVersions(versionProfile.id, requestedVersionId);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [loadVersions]);
+  }, [loadVersions, timezone]);
 
   async function inspect(page = 1) {
     if (!profileVersionId) return;

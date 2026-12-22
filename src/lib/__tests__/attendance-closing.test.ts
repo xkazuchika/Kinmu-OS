@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   AttendanceClosingValidationError,
   attendanceMonthRange,
-  currentMonthInTimezone,
   isEndedAttendanceMonth,
   validateTargetMonth,
 } from "@/lib/attendance-closing";
+import { currentMonth } from "@/lib/time";
 
 describe("attendance closing month rules", () => {
   it("validates a calendar month and calculates its half-open date range", () => {
@@ -19,8 +19,8 @@ describe("attendance closing month rules", () => {
 
   it("uses the organization timezone for the current and ended month", () => {
     const instant = new Date("2026-06-30T15:30:00.000Z");
-    expect(currentMonthInTimezone("Asia/Tokyo", instant)).toBe("2026-07");
-    expect(currentMonthInTimezone("UTC", instant)).toBe("2026-06");
+    expect(currentMonth("Asia/Tokyo", instant)).toBe("2026-07");
+    expect(currentMonth("UTC", instant)).toBe("2026-06");
     expect(isEndedAttendanceMonth("2026-06", "Asia/Tokyo", instant)).toBe(true);
     expect(isEndedAttendanceMonth("2026-06", "UTC", instant)).toBe(false);
   });

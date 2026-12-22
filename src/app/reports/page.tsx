@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { PageHeader, SelectField } from "@/components/ui";
+import { currentMonth } from "@/lib/time";
 
 export default function ReportsPage() {
-  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7));
+  const timezone = useOrganizationTimezone();
+  const [month, setMonth] = useState(() => currentMonth(timezone));
   const [requestStatus, setRequestStatus] = useState("");
   const [overtimeStatus, setOvertimeStatus] = useState("");
   const [payrollState, setPayrollState] = useState<{

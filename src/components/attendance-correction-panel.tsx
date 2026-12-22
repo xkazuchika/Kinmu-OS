@@ -8,6 +8,7 @@ import { useUnsavedChanges } from "@/components/form-state";
 import { ClockIcon } from "@/components/icons";
 import { AsyncButton, Button, Field, SelectField, TextareaField, Toast } from "@/components/ui";
 import { dateTimeInputValue, formatWorkDate } from "@/lib/date-format";
+import { punchEntriesToInstants } from "@/lib/punch-time-input";
 
 type PunchType = "break_end" | "break_start" | "clock_in" | "clock_out";
 type EventEntry = { id: string; occurredAt: string; type: PunchType };
@@ -98,27 +99,6 @@ const overtimeStatusLabels = {
   within_request: "申請内",
 } as const;
 
-function dateTimeInZone(iso: string, timezone: string) {
-  return dateTimeInputValue(iso, timezone);
-}
-
-function zonedDateTimeToIso(value: string, timezone: string) {
-  const [date, time] = value.split("T");
-  const [year, month, day] = date.split("-").map(Number);
-  const [hour, minute] = time.split(":").map(Number);
-  const target = Date.UTC(year, month - 1, day, hour, minute);
-  let guess = target;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const local = dateTimeInZone(new Date(guess).toISOString(), timezone);
-    const [localDate, localTime] = local.split("T");
-    const [localYear, localMonth, localDay] = localDate.split("-").map(Number);
-    const [localHour, localMinute] = localTime.split(":").map(Number);
-    const represented = Date.UTC(localYear, localMonth - 1, localDay, localHour, localMinute);
-    guess += target - represented;
-  }
-  return new Date(guess).toISOString();
-}
-
 function displayTime(value: string) {
   return value.slice(11, 16);
 }
@@ -130,7 +110,7 @@ function hours(minutes: number | null) {
 
 function requestedEntries(day: CorrectionDay, timezone: string): EditableEntry[] {
   return day.events.map((event) => ({
-    occurredAt: dateTimeInZone(event.occurredAt, timezone),
+    occurredAt: dateTimeInputValue(event.occurredAt, timezone),
     originalEventId: event.id,
     originalOccurredAt: event.occurredAt,
     type: event.type,
@@ -154,6 +134,7 @@ export function AttendanceCorrectionPanel({
   const [reason, setReason] = useState("");
   const [history, setHistory] = useState(initialHistory);
   const [error, setError] = useState<string>();
+  const [timeErrors, setTimeErrors] = useState<Record<number, string>>({});
   const [success, setSuccess] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
 
@@ -167,7 +148,7 @@ export function AttendanceCorrectionPanel({
     for (const event of editingDay.events) {
       if (!currentIds.has(event.id)) {
         result.push({
-          detail: `${eventLabels[event.type]} ${displayTime(dateTimeInZone(event.occurredAt, timezone))}`,
+          detail: `${eventLabels[event.type]} ${displayTime(dateTimeInputValue(event.occurredAt, timezone))}`,
           kind: "deleted",
         });
       }
@@ -182,7 +163,7 @@ export function AttendanceCorrectionPanel({
       }
       const original = originals.get(entry.originalEventId);
       if (!original) continue;
-      const originalLocal = dateTimeInZone(original.occurredAt, timezone);
+      const originalLocal = dateTimeInputValue(original.occurredAt, timezone);
       if (original.type !== entry.type || originalLocal !== entry.occurredAt) {
         result.push({
           detail: `${eventLabels[original.type]} ${displayTime(originalLocal)} → ${eventLabels[entry.type]} ${displayTime(entry.occurredAt)}`,
@@ -200,6 +181,7 @@ export function AttendanceCorrectionPanel({
     setEditingDay(undefined);
     setReason("");
     setError(undefined);
+    setTimeErrors({});
   }
 
   function begin(day: CorrectionDay) {
@@ -207,6 +189,7 @@ export function AttendanceCorrectionPanel({
     setEntries(requestedEntries(day, timezone));
     setReason("");
     setError(undefined);
+    setTimeErrors({});
     setSuccess(undefined);
   }
 
@@ -219,18 +202,17 @@ export function AttendanceCorrectionPanel({
 
   async function submit() {
     if (!editingDay) return;
+    const converted = punchEntriesToInstants(entries, timezone);
+    setTimeErrors(converted.errors ?? {});
+    if (converted.errors) {
+      setError("打刻の時刻を確認してください。");
+      return;
+    }
     setSubmitting(true);
     setError(undefined);
     const response = await fetch("/api/attendance/corrections", {
       body: JSON.stringify({
-        entries: entries.map((entry) => ({
-          ...entry,
-          occurredAt:
-            entry.originalOccurredAt &&
-            entry.occurredAt === dateTimeInZone(entry.originalOccurredAt, timezone)
-              ? entry.originalOccurredAt
-              : zonedDateTimeToIso(entry.occurredAt, timezone),
-        })),
+        entries: converted.entries,
         reason,
         workDate: editingDay.workDate,
       }),
@@ -341,7 +323,7 @@ export function AttendanceCorrectionPanel({
                   <li key={event.id}>
                     <span>{eventLabels[event.type]}</span>
                     <time dateTime={event.occurredAt}>
-                      {displayTime(dateTimeInZone(event.occurredAt, timezone))}
+                      {displayTime(dateTimeInputValue(event.occurredAt, timezone))}
                     </time>
                   </li>
                 ))}
@@ -417,6 +399,7 @@ export function AttendanceCorrectionPanel({
                     ))}
                   </SelectField>
                   <Field
+                    error={timeErrors[index]}
                     fieldSize="long"
                     id={`correction-time-${index}`}
                     label={`${index + 1}件目の時刻`}
@@ -432,9 +415,12 @@ export function AttendanceCorrectionPanel({
                   />
                   <Button
                     aria-label={`${index + 1}件目を削除`}
-                    onClick={() =>
-                      setEntries((current) => current.filter((_, itemIndex) => itemIndex !== index))
-                    }
+                    onClick={() => {
+                      setTimeErrors({});
+                      setEntries((current) =>
+                        current.filter((_, itemIndex) => itemIndex !== index),
+                      );
+                    }}
                     type="button"
                     variant="danger"
                   >

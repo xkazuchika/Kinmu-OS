@@ -3,8 +3,10 @@ import Link from "next/link";
 import { ActionItemsPanel } from "@/components/action-items-panel";
 import { AttendancePanel, type AttendanceState } from "@/components/attendance-panel";
 import { ClockIcon, ReportIcon } from "@/components/icons";
+import { TodayScheduleSummary } from "@/components/home/today-schedule";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { formatDayOfMonth, formatDuration, formatTime } from "@/lib/date-format";
+import type { TodaySchedule } from "@/lib/today-schedule";
 
 export type EmployeeMonth = {
   recentDays: Array<{
@@ -42,12 +44,15 @@ export function EmployeeHome({
   attendance,
   dateLabel,
   month,
+  schedule,
 }: {
   approvalCount?: number;
   attention: { corrections: number; leave: number; overtime: number };
   attendance: AttendanceState;
   dateLabel: string;
   month?: EmployeeMonth;
+  /** Today by the calendar, even while a night shift from yesterday is still open. */
+  schedule?: TodaySchedule;
 }) {
   return (
     <main className="employee-home">
@@ -60,9 +65,8 @@ export function EmployeeHome({
         <h2>
           <ClockIcon /> 今日の予定
         </h2>
-        <EmptyState title="勤務ルールが未設定です">
-          労務管理者に勤務ルールの設定を依頼してください。
-        </EmptyState>
+        <p className="home-section__context">{dateLabel}</p>
+        <TodayScheduleSummary schedule={schedule} />
       </section>
       <section className="home-section">
         <h2>申請と確認</h2>

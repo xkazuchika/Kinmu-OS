@@ -8,7 +8,7 @@ import { PublicLanding } from "@/components/home/public-landing";
 import { shellSessionForToken, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { getAttendanceState, getMonthlyAttendance, type PunchType } from "@/lib/attendance";
 import { formatDate } from "@/lib/date-format";
-import { workDateFor } from "@/lib/time";
+import { currentMonth, currentWorkDate } from "@/lib/time";
 import { getDatabase } from "@/lib/db/client";
 import {
   approvalCases,
@@ -19,6 +19,7 @@ import {
 } from "@/lib/db/schema";
 import { managementWorkflowProgress } from "@/lib/home-progress";
 import { managementDashboard } from "@/lib/reporting";
+import { getTodaySchedule, type TodaySchedule } from "@/lib/today-schedule";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +56,8 @@ export default async function HomePage() {
       workDate: string;
     } = { actions: ["clock_in"], events: [], stateLabel: "未出勤", workDate: "" };
     let month: EmployeeMonth | undefined;
+    let schedule: TodaySchedule | undefined;
+    const today = currentWorkDate(actor.organizationTimezone);
     try {
       const state = await getAttendanceState(database, actor);
       attendance = {
@@ -66,7 +69,6 @@ export default async function HomePage() {
         stateLabel: state.stateLabel,
         workDate: state.workDate,
       };
-      const today = workDateFor(new Date(), actor.organizationTimezone);
       const monthly = await getMonthlyAttendance(database, actor, today.slice(0, 7));
       month = {
         recentDays: monthly.days
@@ -87,6 +89,18 @@ export default async function HomePage() {
       };
     } catch {
       // The employee record can be linked later by a labor administrator.
+    }
+    try {
+      schedule = employee
+        ? await getTodaySchedule(database, {
+            employeeId: employee.id,
+            organizationId: actor.organizationId,
+            workDate: today,
+          })
+        : { kind: "no_employee" };
+    } catch (error) {
+      // Punching must stay available when only the schedule cannot be read.
+      console.error("Could not read today's schedule.", error);
     }
     const attention = employee
       ? await Promise.all([
@@ -143,11 +157,12 @@ export default async function HomePage() {
         attendance={attendance}
         dateLabel={dateLabel}
         month={month}
+        schedule={schedule}
       />
     );
   }
 
-  const targetMonth = new Date().toISOString().slice(0, 7);
+  const targetMonth = currentMonth(actor.organizationTimezone);
   const dashboardPromise =
     actor.role === "employee" || actor.role === "approver"
       ? undefined

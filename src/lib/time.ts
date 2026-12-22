@@ -107,6 +107,21 @@ export function organizationLocalDateTimeToInstant(
   return candidate;
 }
 
+/**
+ * Reads a `datetime-local` value (`YYYY-MM-DDTHH:mm`, seconds optional) as the
+ * organization's wall clock, whatever the timezone of the server or browser.
+ */
+export function localDateTimeToInstant(
+  value: string,
+  timezone: OrganizationTimezone,
+  label = "日時",
+): Date {
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::([0-5]\d)(?:\.\d+)?)?$/.exec(value);
+  if (!match) throw new TimeValidationError(`${label}が正しくありません。`);
+  const minute = organizationLocalDateTimeToInstant(timezone, match[1], match[2], label);
+  return new Date(minute.getTime() + Number(match[3] ?? 0) * 1_000);
+}
+
 export function workDateFor(instant: Date, timezone: OrganizationTimezone): WorkDate {
   if (Number.isNaN(instant.getTime())) {
     throw new TimeValidationError("A valid instant is required.");
@@ -123,6 +138,16 @@ export function workDateFor(instant: Date, timezone: OrganizationTimezone): Work
   }
 
   return `${year}-${month}-${day}`;
+}
+
+/** The calendar date it is now in the organization, never the server's or browser's date. */
+export function currentWorkDate(timezone: OrganizationTimezone, instant = new Date()): WorkDate {
+  return workDateFor(instant, timezone);
+}
+
+/** The calendar month (`YYYY-MM`) it is now in the organization. */
+export function currentMonth(timezone: OrganizationTimezone, instant = new Date()): string {
+  return currentWorkDate(timezone, instant).slice(0, 7);
 }
 
 export function minutesBetween(startedAt: Date, endedAt: Date): number {

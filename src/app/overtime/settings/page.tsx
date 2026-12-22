@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { useUnsavedChanges } from "@/components/form-state";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
 import {
   AsyncButton,
   Button,
@@ -18,6 +19,7 @@ import {
   Toast,
 } from "@/components/ui";
 import { formatWorkDate } from "@/lib/date-format";
+import { currentWorkDate } from "@/lib/time";
 
 type Policy = {
   activatedAt: string | null;
@@ -38,7 +40,6 @@ type ActivationPreview = {
 };
 
 const statusLabels = { active: "有効", draft: "ドラフト", inactive: "過去設定" } as const;
-const defaultDate = () => new Date().toISOString().slice(0, 10);
 const nextDate = (value: string) => {
   const date = new Date(`${value}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + 1);
@@ -50,6 +51,7 @@ async function payload(response: Response) {
 }
 
 export default function OvertimeSettingsPage() {
+  const today = currentWorkDate(useOrganizationTimezone());
   const activationButtonRef = useRef<HTMLButtonElement>(null);
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [editing, setEditing] = useState<Policy>();
@@ -62,7 +64,7 @@ export default function OvertimeSettingsPage() {
   useUnsavedChanges(dirty);
   const template = editing ?? policies.find((policy) => policy.status === "active");
   const suggestedEffectiveFrom =
-    editing?.effectiveFrom ?? (template ? nextDate(template.effectiveFrom) : defaultDate());
+    editing?.effectiveFrom ?? (template ? nextDate(template.effectiveFrom) : today);
 
   const load = useCallback(async () => {
     const response = await fetch("/api/overtime/policies");

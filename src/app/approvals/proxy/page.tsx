@@ -11,6 +11,8 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { localDateTimeToInstant, TimeValidationError } from "@/lib/time";
 
 type Employee = { displayName: string; employeeNumber: string; id: string };
 type LeaveType = { active: boolean; id: string; name: string; requestable: boolean };
@@ -21,10 +23,12 @@ async function payload(response: Response) {
 }
 
 export default function ProxyRequestPage() {
+  const timezone = useOrganizationTimezone();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
   const [kind, setKind] = useState<ProxyKind>("attendance");
   const [error, setError] = useState<string>();
+  const [timeErrors, setTimeErrors] = useState<{ clockIn?: string; clockOut?: string }>({});
   const [success, setSuccess] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [actionContext, setActionContext] = useState({ date: "", employeeId: "" });
@@ -60,19 +64,36 @@ export default function ProxyRequestPage() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form)) as Record<string, string>;
+    const punchTimes: { clockIn?: string; clockOut?: string } = {};
+    const invalidTimes: { clockIn?: string; clockOut?: string } = {};
+    if (kind === "attendance") {
+      for (const [name, label] of [
+        ["clockIn", "出勤時刻"],
+        ["clockOut", "退勤時刻"],
+      ] as const) {
+        if (!values[name]) continue;
+        try {
+          punchTimes[name] = localDateTimeToInstant(values[name], timezone, label).toISOString();
+        } catch (error) {
+          if (!(error instanceof TimeValidationError)) throw error;
+          invalidTimes[name] = error.message;
+        }
+      }
+    }
+    setTimeErrors(invalidTimes);
+    setSuccess(undefined);
+    if (invalidTimes.clockIn || invalidTimes.clockOut) {
+      setError("打刻の時刻を確認してください。");
+      return;
+    }
     setSubmitting(true);
     setError(undefined);
-    setSuccess(undefined);
-    const values = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
     let response: Response;
     if (kind === "attendance") {
       const entries = [
-        values.clockIn
-          ? { occurredAt: new Date(values.clockIn).toISOString(), type: "clock_in" }
-          : null,
-        values.clockOut
-          ? { occurredAt: new Date(values.clockOut).toISOString(), type: "clock_out" }
-          : null,
+        punchTimes.clockIn ? { occurredAt: punchTimes.clockIn, type: "clock_in" } : null,
+        punchTimes.clockOut ? { occurredAt: punchTimes.clockOut, type: "clock_out" } : null,
       ].filter(Boolean);
       response = await fetch("/api/attendance/corrections", {
         body: JSON.stringify({ ...values, entries }),
@@ -196,8 +217,16 @@ export default function ProxyRequestPage() {
                 required
                 type="date"
               />
-              <Field id="clockIn" label="出勤時刻" name="clockIn" optional type="datetime-local" />
               <Field
+                error={timeErrors.clockIn}
+                id="clockIn"
+                label="出勤時刻"
+                name="clockIn"
+                optional
+                type="datetime-local"
+              />
+              <Field
+                error={timeErrors.clockOut}
                 id="clockOut"
                 label="退勤時刻"
                 name="clockOut"

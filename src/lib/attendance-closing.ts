@@ -18,11 +18,12 @@ import {
   employees,
   leaveRequestDays,
   leaveRequests,
-  organizations,
   overtimeWorkRequests,
   users,
   workRules,
 } from "@/lib/db/schema";
+import { organizationTimezone } from "@/lib/organization-time";
+import { currentMonth } from "@/lib/time";
 
 export type AttendanceMonthState = "closed" | "open";
 type AttendanceClosingQueryDatabase = Pick<AppDatabase, "select">;
@@ -57,20 +58,9 @@ export function attendanceMonthRange(month: string) {
   };
 }
 
-export function currentMonthInTimezone(timezone: string, instant = new Date()) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    month: "2-digit",
-    timeZone: timezone,
-    year: "numeric",
-  }).formatToParts(instant);
-  const year = parts.find((part) => part.type === "year")?.value;
-  const month = parts.find((part) => part.type === "month")?.value;
-  return `${year}-${month}`;
-}
-
 export function isEndedAttendanceMonth(month: string, timezone: string, instant = new Date()) {
   validateTargetMonth(month);
-  return month < currentMonthInTimezone(timezone, instant);
+  return month < currentMonth(timezone, instant);
 }
 
 export async function lockAttendanceMonth(
@@ -312,16 +302,6 @@ export async function inspectAttendanceMonth(
     canClose: Object.values(blockers).every((value) => value === 0),
     summary,
   };
-}
-
-async function organizationTimezone(db: AttendanceClosingQueryDatabase, organizationId: string) {
-  const [organization] = await db
-    .select({ timezone: organizations.timezone })
-    .from(organizations)
-    .where(eq(organizations.id, organizationId))
-    .limit(1);
-  if (!organization) throw new AttendanceClosingValidationError("対象月を確認できませんでした。");
-  return organization.timezone;
 }
 
 async function snapshotRows(

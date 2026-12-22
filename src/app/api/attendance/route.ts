@@ -1,6 +1,7 @@
 import { AttendanceError, listManagedAttendance } from "@/lib/attendance";
 import { AuthorizationError, requireActor, requirePermission } from "@/lib/authorization";
 import { getDatabase } from "@/lib/db/client";
+import { organizationMonth } from "@/lib/organization-time";
 import {
   AttendanceClosingValidationError,
   getAttendanceMonthStatus,
@@ -12,7 +13,8 @@ export async function GET(request: Request) {
     const actor = await requireActor(database, request);
     requirePermission(actor, "attendance:manage");
     const url = new URL(request.url);
-    const month = url.searchParams.get("month") ?? new Date().toISOString().slice(0, 7);
+    const month =
+      url.searchParams.get("month") ?? (await organizationMonth(database, actor.organizationId));
     const status = url.searchParams.get("status");
     const requestStatus = url.searchParams.get("requestStatus");
     const requestStatuses = ["approved", "cancelled", "pending", "rejected"] as const;

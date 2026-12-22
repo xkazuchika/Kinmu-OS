@@ -16,6 +16,8 @@ import {
   type ApprovalRequestType,
   type ApprovalRouteReason,
 } from "@/lib/approval-types";
+import { organizationTimezone } from "@/lib/organization-time";
+import { workDateFor } from "@/lib/time";
 
 type ApprovalQueryDatabase = Pick<AppDatabase, "select">;
 
@@ -105,7 +107,11 @@ export async function resolveApprovalRoute(
   }>,
 ): Promise<ResolvedApprovalRoute> {
   const submittedAt = input.submittedAt ?? new Date();
-  const submittedOn = submittedAt.toISOString().slice(0, 10);
+  // Routes and department memberships take effect on the organization's calendar day.
+  const submittedOn = workDateFor(
+    submittedAt,
+    await organizationTimezone(db, input.organizationId),
+  );
   const employeeContext = await primaryDepartmentAt(db, input.employeeId, submittedOn);
 
   if (!employeeContext || employeeContext.organizationId !== input.organizationId) {

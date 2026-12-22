@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
+import { useOrganizationTimezone } from "@/components/organization-timezone";
 import {
   Button,
   ConfirmDialog,
@@ -15,6 +16,7 @@ import {
   Toast,
 } from "@/components/ui";
 import { formatWorkDate } from "@/lib/date-format";
+import { currentWorkDate } from "@/lib/time";
 
 type LeaveType = {
   active: boolean;
@@ -53,7 +55,6 @@ type CsvPreview = {
   summary: { employeeCount: number; rowCount: number; totalUnits: number };
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
 const days = (units: number) => `${units / 2}日`;
 
 async function payload(response: Response) {
@@ -61,6 +62,7 @@ async function payload(response: Response) {
 }
 
 export default function LeaveManagementPage() {
+  const today = currentWorkDate(useOrganizationTimezone());
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [transactions, setTransactions] = useState<LedgerRow[]>([]);
@@ -177,7 +179,7 @@ export default function LeaveManagementPage() {
       return;
     }
     const response = await fetch(
-      `/api/leave/ledger?scope=employee&employeeId=${encodeURIComponent(employeeId)}&asOf=${today()}`,
+      `/api/leave/ledger?scope=employee&employeeId=${encodeURIComponent(employeeId)}&asOf=${today}`,
     );
     const result = await payload(response);
     if (!response.ok) {
@@ -254,7 +256,7 @@ export default function LeaveManagementPage() {
             required
           />
           <Field
-            defaultValue={today()}
+            defaultValue={today}
             id="leave-effective-from"
             label="有効開始日"
             name="effectiveFrom"
@@ -359,7 +361,7 @@ export default function LeaveManagementPage() {
               ))}
           </SelectField>
           <Field
-            defaultValue={today()}
+            defaultValue={today}
             id="balance-date"
             label="付与・調整日"
             name="effectiveOn"

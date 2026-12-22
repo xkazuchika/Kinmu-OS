@@ -16,7 +16,13 @@ import {
 } from "@/components/ui";
 import { ApprovalSnapshot } from "@/components/approval-snapshot";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
-import { formatDateTime, formatWorkDate, timeInputValue } from "@/lib/date-format";
+import {
+  dateTimeInputValue,
+  formatDateTime,
+  formatWorkDate,
+  timeInputValue,
+} from "@/lib/date-format";
+import { punchEntriesToInstants } from "@/lib/punch-time-input";
 
 type RequestType = "attendance_correction" | "holiday_work" | "leave" | "overtime";
 type RequestStatus = "approved" | "cancelled" | "pending" | "rejected" | "returned";
@@ -60,7 +66,12 @@ type Detail = {
   submitterName: string;
 };
 type LeaveType = { active: boolean; id: string; name: string; requestable: boolean };
-type EditableEntry = { occurredAt: string; originalEventId: string | null; type: string };
+type EditableEntry = {
+  occurredAt: string;
+  originalEventId: string | null;
+  originalOccurredAt?: string;
+  type: string;
+};
 
 const requestTypeLabels = {
   attendance_correction: "勤怠修正",
@@ -75,13 +86,6 @@ const statusLabels = {
   rejected: "却下",
   returned: "差し戻し・修正待ち",
 } as const;
-function dateTimeLocal(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const offset = date.getTimezoneOffset() * 60_000;
-  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
-}
-
 function RevisionSummary({
   previous,
   requestType,
@@ -116,6 +120,7 @@ export default function OwnRequestDetailPage() {
   const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
   const [entries, setEntries] = useState<EditableEntry[]>([]);
   const [error, setError] = useState<string>();
+  const [timeErrors, setTimeErrors] = useState<Record<number, string>>({});
   const [success, setSuccess] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
 
@@ -134,8 +139,9 @@ export default function OwnRequestDetailPage() {
       (payload.detail.domain.entries ?? [])
         .filter((entry) => entry.kind === "requested")
         .map((entry) => ({
-          occurredAt: dateTimeLocal(entry.occurredAt),
+          occurredAt: dateTimeInputValue(entry.occurredAt, timezone),
           originalEventId: entry.originalEventId,
+          originalOccurredAt: entry.occurredAt,
           type: entry.type,
         })),
     );
@@ -146,7 +152,7 @@ export default function OwnRequestDetailPage() {
       );
     }
     setError(undefined);
-  }, [caseId]);
+  }, [caseId, timezone]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -162,6 +168,15 @@ export default function OwnRequestDetailPage() {
   async function submit(action: "cancel" | "resubmit", event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     if (!detail) return;
+    const punchTimes =
+      action === "resubmit" && detail.case.requestType === "attendance_correction"
+        ? punchEntriesToInstants(entries, timezone)
+        : undefined;
+    setTimeErrors(punchTimes?.errors ?? {});
+    if (punchTimes?.errors) {
+      setError("打刻の時刻を確認してください。");
+      return;
+    }
     setSubmitting(true);
     setError(undefined);
     setSuccess(undefined);
@@ -175,13 +190,7 @@ export default function OwnRequestDetailPage() {
         {
           body: JSON.stringify({
             action,
-            entries:
-              action === "resubmit"
-                ? entries.map((entry) => ({
-                    ...entry,
-                    occurredAt: new Date(entry.occurredAt).toISOString(),
-                  }))
-                : undefined,
+            entries: punchTimes?.entries,
             expectedCaseVersion: detail.case.version,
             reason: values.reason,
             workDate: values.workDate,
@@ -338,6 +347,7 @@ export default function OwnRequestDetailPage() {
                         <option value="clock_out">退勤</option>
                       </SelectField>
                       <Field
+                        error={timeErrors[index]}
                         id={`entry-time-${index}`}
                         label="時刻"
                         onChange={(event) =>
@@ -354,11 +364,12 @@ export default function OwnRequestDetailPage() {
                         value={entry.occurredAt}
                       />
                       <Button
-                        onClick={() =>
+                        onClick={() => {
+                          setTimeErrors({});
                           setEntries((current) =>
                             current.filter((_, itemIndex) => itemIndex !== index),
-                          )
-                        }
+                          );
+                        }}
                         type="button"
                         variant="text"
                       >
