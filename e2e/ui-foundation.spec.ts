@@ -1842,6 +1842,17 @@ test("returned leave and overtime are named and lead to their revision", async (
   }
   // Reviewers can find returned requests on every screen that filters by state.
   await page.setViewportSize({ height: 900, width: 1440 });
+  // Future days have no punches yet, so add some to the detail to check how they are named.
+  await page.route(/\/api\/leave\/requests\/[0-9a-f-]+$/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.detail.punches = ["clock_in", "clock_out"].map((type) => ({
+      eventId: type,
+      type,
+      workDate,
+    }));
+    await route.fulfill({ json: body, response });
+  });
   for (const path of ["/leave/reviews", "/overtime/reviews"]) {
     await page.goto(path);
     await page.getByLabel("状態").selectOption({ label: "差し戻し中" });
@@ -1850,7 +1861,11 @@ test("returned leave and overtime are named and lead to their revision", async (
     await expect(entry).toContainText("差し戻し中");
     await entry.click();
     await expect(page.locator(".review-detail .status-pill")).toHaveText("差し戻し中");
+    if (path === "/leave/reviews") {
+      await expect(page.getByRole("cell", { name: "出勤、退勤", exact: true })).toBeVisible();
+    }
   }
+  await page.unrouteAll();
   await page.goto("/attendance/corrections");
   await page.locator("#correction-filter-status").selectOption({ label: "差し戻し" });
   await page.getByRole("button", { name: "絞り込む" }).click();

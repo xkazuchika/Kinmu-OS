@@ -14,11 +14,12 @@ import {
   Toast,
 } from "@/components/ui";
 import type { ApprovalCaseStatus } from "@/lib/approval-types";
+import type { PunchType } from "@/lib/attendance";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDateTime, formatWorkDate } from "@/lib/date-format";
 import { currentWorkDate } from "@/lib/time";
 import { readJson } from "@/lib/read-json";
-import { formatLeaveUnits, reviewStatusLabels } from "@/lib/display-labels";
+import { formatLeaveUnits, punchTypeLabels, reviewStatusLabels } from "@/lib/display-labels";
 
 type Employee = { displayName: string; employeeNumber: string; id: string };
 type LeaveRequest = {
@@ -40,7 +41,7 @@ type ReviewDetail = {
   days: Array<{ scheduledMinutes: number; units: number; workDate: string }>;
   existingLeave: { requestId: string; workDate: string } | null;
   lots: Array<{ expiresOn: string | null; grantedOn: string; grantedUnits: number; id: string }>;
-  punches: Array<{ eventId: string; type: string; workDate: string }>;
+  punches: Array<{ eventId: string; type: PunchType; workDate: string }>;
   request: LeaveRequest;
   schedules: Array<{
     calendarLabel: string;
@@ -263,7 +264,7 @@ export default function LeaveReviewPage() {
                           </td>
                           <td>
                             {punches.length
-                              ? punches.map((punch) => punch.type).join("、")
+                              ? punches.map((punch) => punchTypeLabels[punch.type]).join("、")
                               : "なし"}
                           </td>
                         </tr>
