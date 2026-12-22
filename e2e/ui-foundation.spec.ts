@@ -1873,6 +1873,14 @@ test("returned leave and overtime are named and lead to their revision", async (
   await page.goto(`/attendance?month=${workDate.slice(0, 7)}&requestStatus=returned`);
   await expect(page.getByText("残業申請: 差し戻し", { exact: true })).toBeVisible();
   await expect(page.locator('td[data-label="残業申請"]').first()).toContainText("差し戻し");
+  await page.setViewportSize({ height: 1600, width: 320 });
+  await page.locator('td[data-label="残業申請"]').first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "/tmp/kinmu-returned-attendance-320.png" });
+  await page.goto("/approvals");
+  await page.locator("#status").selectOption("returned");
+  await page.getByRole("button", { name: "この条件で表示" }).click();
+  await expect(page.locator("tbody tr").first()).toBeVisible();
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-returned-approvals-320.png" });
   const exported = await page.request.get(
     `/api/exports/attendance?month=${workDate.slice(0, 7)}&requestStatus=returned`,
   );
@@ -1891,6 +1899,24 @@ test("returned leave and overtime are named and lead to their revision", async (
       .filter({ hasText: history.reason });
     await expect(row.locator(".status-pill")).toHaveText("差し戻し・修正待ち");
     await expect(row).toContainText(comment);
+    // The unread count sits on the icon and does not push the menu item out of line.
+    const menu = page.getByRole("navigation", { name: "モバイルメニュー" });
+    await expect(menu.getByLabel(/件の未読通知/)).toBeVisible();
+    const labelTops = await menu
+      .locator("li")
+      .evaluateAll((items) =>
+        items.map((item) =>
+          Math.round(
+            item.querySelector("span:not(.notification-badge)")!.getBoundingClientRect().y,
+          ),
+        ),
+      );
+    expect(new Set(labelTops).size).toBe(1);
+    // On a card, the note under the reason lines up with the value, not with the label.
+    const reasonCell = row.locator('td[data-label="理由"]');
+    const cellBox = await reasonCell.boundingBox();
+    const noteBox = await reasonCell.locator("small").boundingBox();
+    expect(noteBox!.x).toBeGreaterThan(cellBox!.x + cellBox!.width / 3);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);

@@ -4960,6 +4960,14 @@ a:hover {
     width: 100%;
   }
 
+  /* The count sits on the icon, so the item keeps the same height as its neighbours. */
+  .app-bottom-nav .notification-badge {
+    left: calc(50% + 0.25rem);
+    margin: 0;
+    position: absolute;
+    top: 0.25rem;
+  }
+
   .app-bottom-nav a[aria-current="page"],
   .app-bottom-nav__button[aria-current="page"],
   .app-bottom-nav__button[aria-expanded="true"] {
@@ -5031,12 +5039,17 @@ a:hover {
     border: 0;
     border-top: 1px solid var(--color-border);
     display: grid;
-    gap: var(--space-3);
+    gap: var(--space-1) var(--space-3);
     grid-template-columns: minmax(6rem, 38%) minmax(0, 1fr);
     min-width: 0;
     overflow-wrap: anywhere;
     padding: var(--space-2) 0;
     white-space: normal;
+  }
+
+  /* Notes under a value stay in the value column instead of wrapping below the label. */
+  .ui-table-scroll--responsive td > * {
+    grid-column: 2;
   }
 
   .ui-table-scroll--responsive td:first-child {
