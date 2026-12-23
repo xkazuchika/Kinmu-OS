@@ -28,6 +28,20 @@ describe("punch time input", () => {
     ]);
   });
 
+  it("puts a punch added at the end of the list where it happened", () => {
+    expect(
+      punchEntriesToInstants(
+        [
+          { occurredAt: "2026-12-22T22:00", type: "clock_in" },
+          { occurredAt: "2026-12-23T06:00", type: "clock_out" },
+          { occurredAt: "2026-12-23T01:00", type: "break_start" },
+          { occurredAt: "2026-12-23T02:00", type: "break_end" },
+        ],
+        tokyo,
+      ).entries?.map((entry) => entry.type),
+    ).toEqual(["clock_in", "break_start", "break_end", "clock_out"]);
+  });
+
   it("reports each time that cannot be read instead of sending any", () => {
     expect(
       punchEntriesToInstants(

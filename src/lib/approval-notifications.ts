@@ -8,7 +8,13 @@ type ApprovalCase = typeof approvalCases.$inferSelect;
 type NotificationDatabase = Pick<AppDatabase, "insert" | "select">;
 
 type ApprovalEvent =
-  "approved" | "cancelled" | "rejected" | "resubmitted" | "returned" | "submitted";
+  | "approval_revoked"
+  | "approved"
+  | "cancelled"
+  | "rejected"
+  | "resubmitted"
+  | "returned"
+  | "submitted";
 
 function caseLabel(approvalCase: ApprovalCase) {
   return approvalRequestTypeLabels[approvalCase.requestType];
@@ -84,6 +90,10 @@ function eventContent(approvalCase: ApprovalCase, event: ApprovalEvent) {
   const label = caseLabel(approvalCase);
   const proxy = approvalCase.submittedOnBehalf ? "（代理作成）" : "";
   const contents = {
+    approval_revoked: {
+      summary: `承認済みだった${approvalCase.targetDate}の${label}申請${proxy}が管理者に取り消されました。申請詳細で理由を確認してください。`,
+      title: `承認済みの${label}申請が取り消されました`,
+    },
     approved: {
       summary: `${approvalCase.targetDate}の${label}申請${proxy}が承認されました。`,
       title: `${label}申請が承認されました`,
@@ -131,7 +141,10 @@ export async function createApprovalEventNotifications(
         entityId: approvalCase.id,
         entityType: "approval_case",
         eventKey: `${approvalCase.id}:${approvalCase.version}:${event}:${recipientUserId}`,
-        kind: `approval_${event}` as const,
+        kind:
+          event === "approval_revoked"
+            ? ("approval_cancelled" as const)
+            : (`approval_${event}` as const),
         organizationId: approvalCase.organizationId,
         recipientUserId,
         summary: content.summary,

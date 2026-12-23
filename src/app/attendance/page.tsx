@@ -23,6 +23,7 @@ import {
   PageHeader,
   Pagination,
   StatePanel,
+  TextareaField,
   Toast,
 } from "@/components/ui";
 import {
@@ -32,7 +33,7 @@ import {
   type AttendanceFilters as Filters,
   type AttendanceListContext,
 } from "@/lib/attendance-list-filters";
-import { formatYearMonth } from "@/lib/date-format";
+import { formatWorkDate, formatYearMonth } from "@/lib/date-format";
 import { currentMonth } from "@/lib/time";
 import { overtimeReconciliationLabels, requestStatusLabels } from "@/lib/display-labels";
 
@@ -58,6 +59,8 @@ export default function AttendanceManagementPage() {
   const [closing, setClosing] = useState<Closing>();
   const [dialog, setDialog] = useState<"close" | "reopen">();
   const [reopenReason, setReopenReason] = useState("");
+  const [absence, setAbsence] = useState<Attendance>();
+  const [revokeReason, setRevokeReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -161,6 +164,29 @@ export default function AttendanceManagementPage() {
     await load(filters, context);
   }
 
+  async function revokeAbsence() {
+    if (!absence) return;
+    setSubmitting(true);
+    setError(undefined);
+    setSuccess(undefined);
+    const response = await fetch("/api/leave/absences", {
+      body: JSON.stringify({
+        employeeId: absence.employeeId,
+        reason: revokeReason,
+        workDate: absence.workDate,
+      }),
+      headers: { "content-type": "application/json" },
+      method: "DELETE",
+    });
+    const payload = (await response.json()) as { error?: string };
+    setSubmitting(false);
+    setAbsence(undefined);
+    setRevokeReason("");
+    await load(filters, context);
+    if (response.ok) setSuccess("欠勤を取り消しました。");
+    else setError(payload.error ?? "欠勤を取り消せませんでした。");
+  }
+
   const totalPages = Math.max(1, Math.ceil(attendance.length / pageSize));
   const resolvedPage = Math.min(currentPage, totalPages);
   const visibleAttendance = attendance.slice(
@@ -256,7 +282,10 @@ export default function AttendanceManagementPage() {
         </StatePanel>
       ) : (
         <div aria-busy={loading} className="attendance-list-results">
-          <AttendanceTable days={visibleAttendance} />
+          <AttendanceTable
+            days={visibleAttendance}
+            onRevokeAbsence={closing?.period.status === "open" ? setAbsence : undefined}
+          />
           {totalPages > 1 ? (
             <Pagination
               currentPage={resolvedPage}
@@ -295,6 +324,35 @@ export default function AttendanceManagementPage() {
             </label>
           </>
         )}
+      </ConfirmDialog>
+      <ConfirmDialog
+        confirmDisabled={submitting || !revokeReason.trim()}
+        confirmLabel="欠勤を取り消す"
+        onCancel={() => {
+          setAbsence(undefined);
+          setRevokeReason("");
+        }}
+        onConfirm={() => void revokeAbsence()}
+        open={Boolean(absence)}
+        title="欠勤の確定を取り消しますか？"
+      >
+        <p>
+          {absence
+            ? `${absence.displayName}の${formatWorkDate(absence.workDate)}（欠勤：${absence.absenceReason}）`
+            : ""}
+        </p>
+        <p>
+          打刻も休暇もない勤務日は未解決に戻ります。月を締める前に、勤怠修正・休暇申請・欠勤確定のいずれかで解消してください。
+        </p>
+        <TextareaField
+          id="absence-revoke-reason"
+          label="取消理由"
+          maxLength={500}
+          onChange={(event) => setRevokeReason(event.target.value)}
+          required
+          rows={3}
+          value={revokeReason}
+        />
       </ConfirmDialog>
     </main>
   );

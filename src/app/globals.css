@@ -827,7 +827,10 @@ a:hover {
   box-shadow: var(--shadow-menu);
   display: grid;
   gap: var(--space-4);
+  /* A long explanation scrolls inside the dialog, so its buttons stay reachable. */
+  max-height: calc(100dvh - 2 * var(--space-4));
   max-width: 30rem;
+  overflow-y: auto;
   padding: var(--space-6);
   width: 100%;
 }
@@ -1945,6 +1948,10 @@ a:hover {
 
 .correction-diff--added strong {
   color: var(--color-success) !important;
+}
+
+.approval-entry-editor .correction-note {
+  margin: 0;
 }
 
 .correction-note,
@@ -5422,6 +5429,8 @@ a:hover {
 
 .approval-entry-editor {
   border: 1px solid var(--color-border);
+  margin: 0;
+  min-width: 0;
   border-radius: var(--radius-md);
   padding: var(--space-4);
 }

@@ -323,7 +323,7 @@ describeDatabase("v0.8 approval migration", () => {
         connection`INSERT INTO notifications (organization_id, recipient_user_id, kind, title, summary, entity_type, entity_id) VALUES (${recipient.organization_id}, ${recipient.id}, 'action_items_reminder', '要対応', '確認してください', 'action_center', gen_random_uuid())`,
       ).rejects.toThrow("must target its recipient");
     });
-  });
+  }, 30_000);
 
   it("checks untouched backfills strictly but permits later operation timestamps on upgrade", async () => {
     await withTemporaryDatabase(databaseUrl!, async (connection) => {

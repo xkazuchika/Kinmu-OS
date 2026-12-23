@@ -20,6 +20,7 @@ import {
   leaveRequests,
   leaveTransactions,
   leaveTypes,
+  users,
 } from "@/lib/db/schema";
 import { hasLeft } from "@/lib/employee-status";
 import { organizationToday } from "@/lib/organization-time";
@@ -598,6 +599,50 @@ export async function consumeLeaveBalance(
   return { transactions, version };
 }
 
+/**
+ * Gives back what a request consumed. Each reversal takes the date of the consumption it undoes,
+ * so the two cancel out in the balance of every date, before and after the leave.
+ */
+export async function reverseLeaveConsumption(
+  db: LedgerDatabase,
+  actor: SessionActor,
+  input: { employeeId: string; leaveTypeId: string; reason: string; requestId: string },
+) {
+  const account = await lockOrCreateAccount(db, {
+    employeeId: input.employeeId,
+    leaveTypeId: input.leaveTypeId,
+    organizationId: actor.organizationId,
+  });
+  const consumed = await db
+    .select()
+    .from(leaveTransactions)
+    .where(
+      and(
+        eq(leaveTransactions.accountId, account.id),
+        eq(leaveTransactions.requestId, input.requestId),
+        eq(leaveTransactions.kind, "consumption"),
+      ),
+    );
+  if (!consumed.length) throw new LeaveLedgerConflictError();
+  await db.insert(leaveTransactions).values(
+    consumed.map((transaction) => ({
+      accountId: account.id,
+      createdByUserId: actor.userId,
+      effectiveOn: transaction.effectiveOn,
+      employeeId: input.employeeId,
+      grantLotId: transaction.grantLotId,
+      kind: "reversal" as const,
+      leaveTypeId: input.leaveTypeId,
+      organizationId: actor.organizationId,
+      originalTransactionId: transaction.id,
+      reason: input.reason,
+      requestId: input.requestId,
+      units: -transaction.units,
+    })),
+  );
+  await incrementAccountVersion(db, account);
+}
+
 export async function expireLeaveLots(
   db: AppDatabase,
   actor: SessionActor,
@@ -678,8 +723,13 @@ export async function getEmployeeLeaveLedger(
     )
     .orderBy(desc(leaveTransactions.effectiveOn), desc(leaveTransactions.createdAt));
   const requests = await db
-    .select({ ...getTableColumns(leaveRequests), approvalCaseId: approvalCases.id })
+    .select({
+      ...getTableColumns(leaveRequests),
+      approvalCaseId: approvalCases.id,
+      cancelledByName: users.displayName,
+    })
     .from(leaveRequests)
+    .leftJoin(users, eq(users.id, leaveRequests.cancelledByUserId))
     .leftJoin(approvalCases, eq(approvalCases.leaveRequestId, leaveRequests.id))
     .where(
       and(

@@ -107,6 +107,7 @@ const actionDefinitions: Readonly<
   Record<AuditAction, Readonly<{ group: AuditActionGroup; label: string }>>
 > = {
   absence_changed: { group: "attendance", label: "欠勤の確定" },
+  absence_revoked: { group: "attendance", label: "欠勤確定の取消" },
   approval_case_approved: { group: "approval", label: "承認申請の承認" },
   approval_case_assigned: { group: "approval", label: "承認担当の付け替え" },
   approval_case_cancelled: { group: "approval", label: "承認申請の取消" },

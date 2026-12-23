@@ -3,6 +3,7 @@ import { requireActor } from "@/lib/authorization";
 import { getDatabase } from "@/lib/db/client";
 import {
   approveLeaveRequest,
+  cancelApprovedLeaveRequest,
   cancelLeaveRequest,
   getLeaveReviewDetail,
   LeaveRequestValidationError,
@@ -31,6 +32,16 @@ export async function POST(request: Request, context: Context) {
     const { requestId } = await context.params;
     if (body.action === "cancel") {
       return Response.json({ request: await cancelLeaveRequest(database, actor, requestId) });
+    }
+    if (body.action === "cancel_approved") {
+      return Response.json({
+        request: await cancelApprovedLeaveRequest(
+          database,
+          actor,
+          requestId,
+          String(body.reason ?? ""),
+        ),
+      });
     }
     if (body.action === "resubmit") {
       return Response.json({

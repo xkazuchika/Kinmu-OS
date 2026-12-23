@@ -6,7 +6,8 @@ type PunchTimeEntry = { occurredAt: string; originalOccurredAt?: string };
 /**
  * Turns `datetime-local` punch times into instants of the organization's wall
  * clock. A time the user left as it was keeps its recorded instant, seconds
- * included. Returns an error per entry instead when any time cannot be read.
+ * included, and punches come back in the order they happened, wherever they were
+ * added in the list. Returns an error per entry instead when any time cannot be read.
  */
 export function punchEntriesToInstants<Entry extends PunchTimeEntry>(
   entries: readonly Entry[],
@@ -33,5 +34,8 @@ export function punchEntriesToInstants<Entry extends PunchTimeEntry>(
       return entry;
     }
   });
-  return Object.keys(errors).length ? { errors } : { entries: converted };
+  if (Object.keys(errors).length) return { errors };
+  return {
+    entries: converted.sort((left, right) => left.occurredAt.localeCompare(right.occurredAt)),
+  };
 }

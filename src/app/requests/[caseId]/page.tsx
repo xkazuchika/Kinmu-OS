@@ -14,6 +14,11 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import {
+  ApprovalCancellationNotice,
+  type ApprovalCancellation,
+} from "@/components/approval-cancellation";
+import { overnightPunchHint } from "@/components/punch-entries-editor";
 import { ApprovalSnapshot } from "@/components/approval-snapshot";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import {
@@ -48,6 +53,7 @@ type Domain = {
   request?: Record<string, unknown>;
 };
 type Detail = {
+  cancellation: ApprovalCancellation | null;
   case: {
     attendanceCorrectionRequestId: string | null;
     currentRevision: number;
@@ -282,6 +288,9 @@ export default function OwnRequestDetailPage() {
             <p>{detail.case.reviewComment}</p>
           </div>
         ) : null}
+        {detail.cancellation ? (
+          <ApprovalCancellationNotice cancellation={detail.cancellation} />
+        ) : null}
         {detail.case.submittedOnBehalf ? (
           <div className="approval-proxy-notice">
             <strong>管理者による代理作成</strong>
@@ -315,6 +324,7 @@ export default function OwnRequestDetailPage() {
                 />
                 <div className="approval-entry-editor">
                   <strong>希望する打刻列</strong>
+                  <p className="correction-note">{overnightPunchHint}</p>
                   {entries.map((entry, index) => (
                     <div className="approval-entry-row" key={`${entry.type}-${index}`}>
                       <SelectField

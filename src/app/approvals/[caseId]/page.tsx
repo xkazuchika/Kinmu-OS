@@ -14,6 +14,10 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import {
+  ApprovalCancellationNotice,
+  type ApprovalCancellation,
+} from "@/components/approval-cancellation";
 import { ApprovalSnapshot } from "@/components/approval-snapshot";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { formatDateTime, formatWorkDate } from "@/lib/date-format";
@@ -23,6 +27,7 @@ type ApprovalDetail = {
   assignedApproverName: string | null;
   canManage: boolean;
   canReview: boolean;
+  cancellation: ApprovalCancellation | null;
   case: {
     assignedApproverUserId: string | null;
     createdAt: string;
@@ -332,7 +337,11 @@ export default function ApprovalCasePage() {
       ) : detail.case.status !== "pending" ? (
         <section aria-labelledby="approval-result-heading" className="feature-section">
           <h2 id="approval-result-heading">審査結果</h2>
-          <p>{detail.case.reviewComment ?? "審査コメントはありません。"}</p>
+          {detail.cancellation ? (
+            <ApprovalCancellationNotice cancellation={detail.cancellation} />
+          ) : (
+            <p>{detail.case.reviewComment ?? "審査コメントはありません。"}</p>
+          )}
         </section>
       ) : (
         <section aria-labelledby="approval-self-review-heading" className="feature-section">

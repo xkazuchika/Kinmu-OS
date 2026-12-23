@@ -6,8 +6,20 @@ import { useMemo, useState } from "react";
 
 import { useUnsavedChanges } from "@/components/form-state";
 import { ClockIcon } from "@/components/icons";
-import { AsyncButton, Button, Field, SelectField, TextareaField, Toast } from "@/components/ui";
-import { dateTimeInputValue, formatPaddedDuration, formatWorkDate } from "@/lib/date-format";
+import {
+  editableEntries,
+  PunchEntriesEditor,
+  type EditableEntry,
+  type EditablePunchType,
+} from "@/components/punch-entries-editor";
+import { AsyncButton, Button, TextareaField, Toast } from "@/components/ui";
+import {
+  dateTimeInputValue,
+  formatPaddedDuration,
+  formatInputTime,
+  formatTime,
+  formatWorkDate,
+} from "@/lib/date-format";
 import { punchEntriesToInstants } from "@/lib/punch-time-input";
 import {
   attendanceStatusLabels,
@@ -17,14 +29,7 @@ import {
   punchTypeLabels,
 } from "@/lib/display-labels";
 
-type PunchType = "break_end" | "break_start" | "clock_in" | "clock_out";
-type EventEntry = { id: string; occurredAt: string; type: PunchType };
-type EditableEntry = {
-  occurredAt: string;
-  originalEventId: string | null;
-  originalOccurredAt?: string;
-  type: PunchType;
-};
+type EventEntry = { id: string; occurredAt: string; type: EditablePunchType };
 type CorrectionStatus = "approved" | "cancelled" | "pending" | "rejected" | "returned";
 type HistoryItem = {
   createdAt: Date | string;
@@ -72,19 +77,6 @@ export type CorrectionDay = {
   workedMinutes: number | null;
 };
 
-function displayTime(value: string) {
-  return value.slice(11, 16);
-}
-
-function requestedEntries(day: CorrectionDay, timezone: string): EditableEntry[] {
-  return day.events.map((event) => ({
-    occurredAt: dateTimeInputValue(event.occurredAt, timezone),
-    originalEventId: event.id,
-    originalOccurredAt: event.occurredAt,
-    type: event.type,
-  }));
-}
-
 export function AttendanceCorrectionPanel({
   closed = false,
   days,
@@ -108,6 +100,10 @@ export function AttendanceCorrectionPanel({
 
   const changes = useMemo(() => {
     if (!editingDay) return [];
+    const recorded = (event: EventEntry) =>
+      `${punchTypeLabels[event.type]} ${formatTime(event.occurredAt, timezone, editingDay.workDate)}`;
+    const requested = (entry: EditableEntry) =>
+      `${punchTypeLabels[entry.type]} ${entry.occurredAt ? formatInputTime(entry.occurredAt, editingDay.workDate) : "—"}`;
     const originals = new Map(editingDay.events.map((event) => [event.id, event]));
     const currentIds = new Set(
       entries.flatMap((entry) => (entry.originalEventId ? [entry.originalEventId] : [])),
@@ -116,7 +112,7 @@ export function AttendanceCorrectionPanel({
     for (const event of editingDay.events) {
       if (!currentIds.has(event.id)) {
         result.push({
-          detail: `${punchTypeLabels[event.type]} ${displayTime(dateTimeInputValue(event.occurredAt, timezone))}`,
+          detail: recorded(event),
           kind: "deleted",
         });
       }
@@ -124,7 +120,7 @@ export function AttendanceCorrectionPanel({
     for (const entry of entries) {
       if (!entry.originalEventId) {
         result.push({
-          detail: `${punchTypeLabels[entry.type]} ${displayTime(entry.occurredAt)}`,
+          detail: requested(entry),
           kind: "added",
         });
         continue;
@@ -134,7 +130,7 @@ export function AttendanceCorrectionPanel({
       const originalLocal = dateTimeInputValue(original.occurredAt, timezone);
       if (original.type !== entry.type || originalLocal !== entry.occurredAt) {
         result.push({
-          detail: `${punchTypeLabels[original.type]} ${displayTime(originalLocal)} → ${punchTypeLabels[entry.type]} ${displayTime(entry.occurredAt)}`,
+          detail: `${recorded(original)} → ${requested(entry)}`,
           kind: "changed",
         });
       }
@@ -154,7 +150,7 @@ export function AttendanceCorrectionPanel({
 
   function begin(day: CorrectionDay) {
     setEditingDay(day);
-    setEntries(requestedEntries(day, timezone));
+    setEntries(editableEntries(day.events, timezone));
     setReason("");
     setError(undefined);
     setTimeErrors({});
@@ -291,7 +287,7 @@ export function AttendanceCorrectionPanel({
                   <li key={event.id}>
                     <span>{punchTypeLabels[event.type]}</span>
                     <time dateTime={event.occurredAt}>
-                      {displayTime(dateTimeInputValue(event.occurredAt, timezone))}
+                      {formatTime(event.occurredAt, timezone, day.workDate)}
                     </time>
                   </li>
                 ))}
@@ -343,76 +339,15 @@ export function AttendanceCorrectionPanel({
                 閉じる
               </Button>
             </header>
-            <ol className="correction-entry-list">
-              {entries.map((entry, index) => (
-                <li key={entry.originalEventId ?? `new-${index}`}>
-                  <SelectField
-                    id={`correction-type-${index}`}
-                    label={`${index + 1}件目の種別`}
-                    onChange={(event) =>
-                      setEntries((current) =>
-                        current.map((item, itemIndex) =>
-                          itemIndex === index
-                            ? { ...item, type: event.target.value as PunchType }
-                            : item,
-                        ),
-                      )
-                    }
-                    value={entry.type}
-                  >
-                    {Object.entries(punchTypeLabels).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </SelectField>
-                  <Field
-                    error={timeErrors[index]}
-                    fieldSize="long"
-                    id={`correction-time-${index}`}
-                    label={`${index + 1}件目の時刻`}
-                    onChange={(event) =>
-                      setEntries((current) =>
-                        current.map((item, itemIndex) =>
-                          itemIndex === index ? { ...item, occurredAt: event.target.value } : item,
-                        ),
-                      )
-                    }
-                    type="datetime-local"
-                    value={entry.occurredAt}
-                  />
-                  <Button
-                    aria-label={`${index + 1}件目を削除`}
-                    onClick={() => {
-                      setTimeErrors({});
-                      setEntries((current) =>
-                        current.filter((_, itemIndex) => itemIndex !== index),
-                      );
-                    }}
-                    type="button"
-                    variant="danger"
-                  >
-                    削除
-                  </Button>
-                </li>
-              ))}
-            </ol>
-            <Button
-              onClick={() =>
-                setEntries((current) => [
-                  ...current,
-                  {
-                    occurredAt: `${editingDay.workDate}T12:00`,
-                    originalEventId: null,
-                    type: "break_start",
-                  },
-                ])
-              }
-              type="button"
-              variant="secondary"
-            >
-              打刻を追加
-            </Button>
+            <PunchEntriesEditor
+              entries={entries}
+              errors={timeErrors}
+              onChange={(next, removed) => {
+                if (removed) setTimeErrors({});
+                setEntries(next);
+              }}
+              workDate={editingDay.workDate}
+            />
             <div className="correction-diff" aria-live="polite">
               <h4>変更内容</h4>
               {changes.length === 0 ? (

@@ -1,5 +1,6 @@
 import { canReviewCase, isSelfReview } from "@/lib/approval-access";
 import { and, asc, count, desc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import type { ApprovalCaseSnapshot, ApprovalRequestType } from "@/lib/approval-types";
 import { approvalCaseStatuses, approvalRequestTypes } from "@/lib/approval-types";
@@ -152,7 +153,7 @@ export async function syncApprovalCaseStatus(
   input: Readonly<{
     actorUserId: string;
     cancelledAt?: Date | null;
-    expectedStatus?: "pending" | "returned";
+    expectedStatus?: "approved" | "pending" | "returned";
     expectedVersion?: number;
     organizationId: string;
     reference: DomainRequestReference;
@@ -169,22 +170,32 @@ export async function syncApprovalCaseStatus(
     rejected: "approval_case_rejected",
     returned: "approval_case_returned",
   } as const;
+  const approvalRevoked = input.status === "cancelled" && input.expectedStatus === "approved";
   const [approvalCase] = await db
     .update(approvalCases)
     .set({
       cancelledAt: input.status === "cancelled" ? (input.cancelledAt ?? new Date()) : null,
-      reviewComment:
-        input.status === "returned" || input.status === "rejected"
-          ? (input.reviewComment?.trim() ?? null)
-          : null,
-      reviewedAt:
-        input.status === "returned" || input.status === "approved" || input.status === "rejected"
-          ? (input.reviewedAt ?? new Date())
-          : null,
-      reviewerUserId:
-        input.status === "returned" || input.status === "approved" || input.status === "rejected"
-          ? (input.reviewerUserId ?? input.actorUserId)
-          : null,
+      // Cancelling an approval keeps who approved it and when.
+      ...(approvalRevoked
+        ? {}
+        : {
+            reviewComment:
+              input.status === "returned" || input.status === "rejected"
+                ? (input.reviewComment?.trim() ?? null)
+                : null,
+            reviewedAt:
+              input.status === "returned" ||
+              input.status === "approved" ||
+              input.status === "rejected"
+                ? (input.reviewedAt ?? new Date())
+                : null,
+            reviewerUserId:
+              input.status === "returned" ||
+              input.status === "approved" ||
+              input.status === "rejected"
+                ? (input.reviewerUserId ?? input.actorUserId)
+                : null,
+          }),
       status: input.status,
       updatedAt: new Date(),
       version: sql`${approvalCases.version} + 1`,
@@ -223,7 +234,11 @@ export async function syncApprovalCaseStatus(
     organizationId: input.organizationId,
   });
   if (input.status !== "pending") {
-    await createApprovalEventNotifications(db, approvalCase, input.status);
+    await createApprovalEventNotifications(
+      db,
+      approvalCase,
+      approvalRevoked ? "approval_revoked" : input.status,
+    );
   }
   return approvalCase;
 }
@@ -410,6 +425,29 @@ async function scopedApprovalCase(db: AppDatabase, actor: SessionActor, caseId: 
   return approvalCase;
 }
 
+/** Who took an approved leave back and why, next to who had approved it. */
+async function approvalCancellation(
+  db: Pick<AppDatabase, "select">,
+  approvalCase: typeof approvalCases.$inferSelect,
+) {
+  if (approvalCase.status !== "cancelled" || !approvalCase.leaveRequestId) return null;
+  const canceller = alias(users, "canceller");
+  const [cancellation] = await db
+    .select({
+      approvedAt: leaveRequests.reviewedAt,
+      approvedByName: users.displayName,
+      cancelledAt: leaveRequests.cancelledAt,
+      cancelledByName: canceller.displayName,
+      reason: leaveRequests.cancelReason,
+    })
+    .from(leaveRequests)
+    .innerJoin(canceller, eq(canceller.id, leaveRequests.cancelledByUserId))
+    .leftJoin(users, eq(users.id, leaveRequests.reviewerUserId))
+    .where(eq(leaveRequests.id, approvalCase.leaveRequestId))
+    .limit(1);
+  return cancellation ?? null;
+}
+
 export async function getApprovalCaseDetail(db: AppDatabase, actor: SessionActor, caseId: string) {
   requirePermission(actor, actor.role === "approver" ? "approvals:review" : "approvals:manage");
   const context = await scopedApprovalCase(db, actor, caseId);
@@ -488,6 +526,7 @@ export async function getApprovalCaseDetail(db: AppDatabase, actor: SessionActor
   return {
     ...context,
     assignedApproverName: assignedApprover[0]?.displayName ?? null,
+    cancellation: await approvalCancellation(db, context.case),
     canManage: can(actor, "approvals:manage"),
     canReview: canReviewCase(actor, context.case, context.targetEmployeeUserId),
     domain,
@@ -697,6 +736,7 @@ export async function getOwnApprovalCaseDetail(
 
   const approvalCase = context.approvalCase;
   return {
+    cancellation: await approvalCancellation(db, approvalCase),
     case: {
       attendanceCorrectionRequestId: approvalCase.attendanceCorrectionRequestId,
       createdAt: approvalCase.createdAt,

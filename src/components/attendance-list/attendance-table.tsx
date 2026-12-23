@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { minutes, type Attendance } from "@/components/attendance-list/types";
-import { Table } from "@/components/ui";
+import { Button, Table } from "@/components/ui";
 import { formatDayOfMonth } from "@/lib/date-format";
 import {
   attendanceStatusLabels,
@@ -51,7 +51,14 @@ function LedgerTime({ missing, value }: { missing?: boolean; value: number | nul
   return <span className="ledger-time">{minutes(value)}</span>;
 }
 
-export function AttendanceTable({ days }: { days: readonly Attendance[] }) {
+export function AttendanceTable({
+  days,
+  onRevokeAbsence,
+}: {
+  days: readonly Attendance[];
+  /** Absent while the month is closed. */
+  onRevokeAbsence?: (day: Attendance) => void;
+}) {
   return (
     <Table label="勤怠一覧" responsive>
       <thead>
@@ -163,9 +170,20 @@ export function AttendanceTable({ days }: { days: readonly Attendance[] }) {
                 >
                   休暇審査を確認
                 </Link>
-              ) : (
+              ) : day.absenceReason && onRevokeAbsence ? null : (
                 "—"
               )}
+              {day.absenceReason && onRevokeAbsence ? (
+                <Button
+                  aria-label={`${formatDayOfMonth(day.workDate)} ${day.displayName}の欠勤を取り消す`}
+                  className="ledger-action"
+                  onClick={() => onRevokeAbsence(day)}
+                  type="button"
+                  variant="secondary"
+                >
+                  欠勤を取り消す
+                </Button>
+              ) : null}
             </td>
           </tr>
         ))}

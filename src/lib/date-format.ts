@@ -192,6 +192,12 @@ export function timeInputValue(value: Instant, timezone: string): string {
     : "";
 }
 
+/** "翌6:00" for a typed `datetime-local` value, read as it stands against the work date. */
+export function formatInputTime(value: string, baseDate: string): string {
+  // The value is already the organization's wall clock, so read both ends as UTC.
+  return formatTime(`${value.slice(0, 16)}:00.000Z`, "UTC", baseDate);
+}
+
 /** "2026-12-21T09:05" for an `<input type="datetime-local">` value, in the organization timezone. */
 export function dateTimeInputValue(value: Instant, timezone: string): string {
   const parts = instantParts(value, timezone);

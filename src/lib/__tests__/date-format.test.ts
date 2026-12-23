@@ -5,6 +5,7 @@ import {
   formatClockTimeRange,
   formatDate,
   formatDateTime,
+  formatInputTime,
   formatDateTimeRange,
   formatDayOfMonth,
   formatDuration,
@@ -83,5 +84,10 @@ describe("organization timezone date formatting", () => {
     expect(formatDuration(45)).toBe("45分");
     expect(formatDuration(0)).toBe("0分");
     expect(formatDuration(-30)).toBe("−30分");
+  });
+
+  it("marks a typed time on the next day, whatever the timezone of the browser", () => {
+    expect(formatInputTime("2026-09-17T22:00", "2026-09-17")).toBe("22:00");
+    expect(formatInputTime("2026-09-18T06:00", "2026-09-17")).toBe("翌6:00");
   });
 });

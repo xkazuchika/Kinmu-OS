@@ -1,20 +1,25 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { expectAuditLogsFullyDescribed } from "@/lib/__tests__/audit-log-coverage";
-import { eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
 import { AttendanceClosingConflictError } from "@/lib/attendance-closing";
 import { reviewApprovalCase } from "@/lib/approval-review";
-import type { SessionActor } from "@/lib/authorization";
+import { punchAttendance } from "@/lib/attendance";
+import { projectOperationalAttendanceMonth } from "@/lib/attendance-operations";
+import { AuthorizationError, type SessionActor } from "@/lib/authorization";
 import { createDatabaseClient } from "@/lib/db/client";
 import {
   absenceRecords,
   approvalCases,
+  auditLogs,
   attendanceDays,
   attendanceEvents,
   attendanceMonthPeriods,
   employees,
   leaveRequests,
+  leaveTransactions,
+  notifications,
   organizations,
   users,
   workCalendarPatterns,
@@ -29,14 +34,17 @@ import {
 } from "@/lib/leave-ledger";
 import {
   approveLeaveRequest,
+  cancelApprovedLeaveRequest,
   cancelLeaveRequest,
   confirmAbsence,
   createLeaveRequest,
   getLeaveReviewDetail,
+  LeaveRequestConflictError,
   LeaveRequestValidationError,
   previewLeaveRequest,
   rejectLeaveRequest,
   resubmitLeaveRequest,
+  revokeAbsence,
 } from "@/lib/leave-requests";
 import { expectSnapshotsFullyDescribed } from "@/lib/__tests__/approval-snapshot-coverage";
 
@@ -532,6 +540,328 @@ describeDatabase("leave request review and absence", () => {
         reason: "締め済み",
         workDate: "2026-06-30",
       }),
+    ).rejects.toBeInstanceOf(AttendanceClosingConflictError);
+  });
+
+  type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+  async function approvedLeave(
+    data: Fixture,
+    from: string,
+    to = from,
+    options: { leaveTypeId?: string; proxy?: boolean; unit?: "full_day" | "half_day" } = {},
+  ) {
+    const { request } = await createLeaveRequest(
+      client.db,
+      options.proxy ? data.employeeAdminActor : data.employeeActor,
+      {
+        ...(options.proxy ? { employeeId: data.employee.id, proxyReason: "本人の依頼" } : {}),
+        from,
+        leaveTypeId: options.leaveTypeId ?? data.leaveType.id,
+        reason: "私用のため",
+        to,
+        unit: options.unit ?? "full_day",
+      },
+    );
+    await approveLeaveRequest(client.db, data.admin, request.id);
+    return request;
+  }
+
+  const balanceOn = (data: Fixture, asOf: string) =>
+    getLeaveBalance(client.db, {
+      asOf,
+      employeeId: data.employee.id,
+      leaveTypeId: data.leaveType.id,
+      organizationId: data.organization.id,
+    });
+
+  const dayStatus = async (data: Fixture, workDate: string) =>
+    (
+      await projectOperationalAttendanceMonth(client.db, {
+        month: workDate.slice(0, 7),
+        organizationId: data.organization.id,
+      })
+    ).find((row) => row.employeeId === data.employee.id && row.workDate === workDate)
+      ?.operationalStatus;
+
+  it("cancels an approved leave, returns its balance on every date, and keeps the approval", async () => {
+    const data = await fixture();
+    const dates = ["2026-07-19", "2026-07-20", "2026-07-21", "2026-12-31"];
+    const before = await Promise.all(dates.map((date) => balanceOn(data, date)));
+    const request = await approvedLeave(data, "2026-07-20", "2026-07-21");
+    expect(await dayStatus(data, "2026-07-20")).toBe("leave_full");
+    expect(await balanceOn(data, "2026-07-21")).toMatchObject({ availableUnits: 16 });
+
+    await cancelApprovedLeaveRequest(client.db, data.admin, request.id, " 出社へ変更したため ");
+
+    const after = await Promise.all(dates.map((date) => balanceOn(data, date)));
+    expect(after.map((balance) => balance.availableUnits)).toEqual(
+      before.map((balance) => balance.availableUnits),
+    );
+    const transactions = await client.db
+      .select()
+      .from(leaveTransactions)
+      .where(eq(leaveTransactions.requestId, request.id));
+    const consumptions = transactions.filter((item) => item.kind === "consumption");
+    const reversals = transactions.filter((item) => item.kind === "reversal");
+    expect(consumptions).toHaveLength(2);
+    expect(
+      reversals.map(({ effectiveOn, grantLotId, originalTransactionId, units }) => ({
+        effectiveOn,
+        grantLotId,
+        id: originalTransactionId,
+        units: -units,
+      })),
+    ).toEqual(
+      expect.arrayContaining(
+        consumptions.map(({ effectiveOn, grantLotId, id, units }) => ({
+          effectiveOn,
+          grantLotId,
+          id,
+          units,
+        })),
+      ),
+    );
+
+    const detail = await getLeaveReviewDetail(client.db, data.admin, request.id);
+    expect(detail).toMatchObject({
+      cancelledByName: "審査者",
+      request: { cancelReason: "出社へ変更したため", status: "cancelled" },
+      reviewerName: "審査者",
+    });
+    expect(detail.request.reviewedAt).not.toBeNull();
+    const [approvalCase] = await client.db
+      .select()
+      .from(approvalCases)
+      .where(eq(approvalCases.leaveRequestId, request.id));
+    expect(approvalCase).toMatchObject({
+      reviewerUserId: data.admin.userId,
+      status: "cancelled",
+    });
+    const [audit] = await client.db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.action, "leave_request_cancelled"));
+    expect(audit.metadata).toMatchObject({ fromStatus: "approved", reason: "出社へ変更したため" });
+
+    // The day is an ordinary workday again: it takes punches or another leave.
+    expect(await dayStatus(data, "2026-07-20")).toBe("unresolved");
+    await punchAttendance(client.db, data.employeeActor, {
+      occurredAt: new Date("2026-07-20T00:00:00.000Z"),
+      type: "clock_in",
+    });
+    await approvedLeave(data, "2026-07-21");
+  });
+
+  it("returns units to each lot they came from, even when a lot has expired", async () => {
+    const data = await fixture();
+    // One day left in a lot that expires first, so three days take from two lots.
+    await grantLeave(client.db, data.admin, {
+      employeeId: data.employee.id,
+      expiresOn: "2026-07-31",
+      grantedOn: "2026-04-01",
+      leaveTypeId: data.leaveType.id,
+      reason: "期限の近い付与",
+      units: 2,
+    });
+    const request = await approvedLeave(data, "2026-07-20", "2026-07-22");
+    expect((await getLeaveReviewDetail(client.db, data.admin, request.id)).consumedLots).toEqual(
+      expect.arrayContaining([
+        { expiresOn: "2026-07-31", units: 2 },
+        { expiresOn: "2027-03-31", units: 2 },
+      ]),
+    );
+    await cancelApprovedLeaveRequest(client.db, data.admin, request.id, "予定変更");
+    expect(await balanceOn(data, "2026-07-31")).toMatchObject({ availableUnits: 22 });
+    expect(await balanceOn(data, "2026-08-01")).toMatchObject({
+      availableUnits: 20,
+      expiredUnits: 2,
+    });
+  });
+
+  it("cancels half days and leave types without a balance", async () => {
+    const data = await fixture();
+    const half = await approvedLeave(data, "2026-07-20", "2026-07-20", { unit: "half_day" });
+    await cancelApprovedLeaveRequest(client.db, data.admin, half.id, "予定変更");
+    expect(await balanceOn(data, "2026-07-20")).toMatchObject({ availableUnits: 20 });
+    const special = await createLeaveType(client.db, data.admin, {
+      code: "SPECIAL",
+      consumesBalance: false,
+      effectiveFrom: "2026-01-01",
+      name: "特別休暇",
+      paid: true,
+      requestable: true,
+    });
+    const free = await approvedLeave(data, "2026-07-21", "2026-07-21", {
+      leaveTypeId: special.id,
+    });
+    await cancelApprovedLeaveRequest(client.db, data.admin, free.id, "予定変更");
+    await expect(
+      client.db.select().from(leaveTransactions).where(eq(leaveTransactions.requestId, free.id)),
+    ).resolves.toEqual([]);
+  });
+
+  it("refuses to cancel an approval without a reason, by oneself, by others, or in a closed month", async () => {
+    const data = await fixture();
+    const request = await approvedLeave(data, "2026-07-31", "2026-08-03");
+    const cancel = (actor: SessionActor, reason = "予定変更") =>
+      cancelApprovedLeaveRequest(client.db, actor, request.id, reason);
+    await expect(cancel(data.admin, "  ")).rejects.toBeInstanceOf(LeaveRequestValidationError);
+    await expect(cancel(data.employeeActor)).rejects.toBeInstanceOf(AuthorizationError);
+    await expect(cancel({ ...data.admin, role: "approver" })).rejects.toBeInstanceOf(
+      AuthorizationError,
+    );
+    await expect(
+      cancel({ ...data.admin, organizationId: "00000000-0000-4000-8000-000000000000" }),
+    ).rejects.toBeInstanceOf(LeaveRequestValidationError);
+    // The employee's own route still points them to HR.
+    await expect(
+      cancelLeaveRequest(client.db, data.employeeActor, request.id),
+    ).rejects.toBeInstanceOf(LeaveRequestValidationError);
+
+    const { request: own } = await createLeaveRequest(client.db, data.employeeAdminActor, {
+      from: "2026-07-20",
+      leaveTypeId: data.leaveType.id,
+      reason: "私用",
+      to: "2026-07-20",
+      unit: "full_day",
+    });
+    await expect(
+      cancelApprovedLeaveRequest(client.db, data.admin, own.id, "審査前"),
+    ).rejects.toBeInstanceOf(LeaveRequestConflictError);
+    await approveLeaveRequest(client.db, data.admin, own.id);
+    await expect(
+      cancelApprovedLeaveRequest(client.db, data.employeeAdminActor, own.id, "自分で取消"),
+    ).rejects.toThrow("別の管理者");
+
+    await client.db.insert(attendanceMonthPeriods).values({
+      currentRevision: 1,
+      nextRevision: 2,
+      organizationId: data.organization.id,
+      status: "closed",
+      targetMonth: "2026-07",
+    });
+    await expect(cancel(data.admin)).rejects.toBeInstanceOf(AttendanceClosingConflictError);
+    await expect(
+      client.db.select().from(leaveTransactions).where(eq(leaveTransactions.kind, "reversal")),
+    ).resolves.toEqual([]);
+  });
+
+  it("cancels an approval once when two administrators do it together", async () => {
+    const data = await fixture();
+    const request = await approvedLeave(data, "2026-07-20");
+    const results = await Promise.allSettled([
+      cancelApprovedLeaveRequest(client.db, data.admin, request.id, "一人目"),
+      cancelApprovedLeaveRequest(client.db, data.employeeAdminActor, request.id, "二人目"),
+    ]);
+    expect(results.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await balanceOn(data, "2026-07-20")).toMatchObject({ availableUnits: 20 });
+  });
+
+  it("tells the employee and the proxy creator, without the reason", async () => {
+    const data = await fixture();
+    const request = await approvedLeave(data, "2026-07-20", "2026-07-20", { proxy: true });
+    await cancelApprovedLeaveRequest(client.db, data.admin, request.id, "公開しない事情");
+    const sent = await client.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.kind, "approval_cancelled"))
+      .orderBy(desc(notifications.createdAt));
+    expect(sent.map((item) => item.recipientUserId).sort()).toEqual(
+      [data.employeeActor.userId, data.employeeAdminActor.userId].sort(),
+    );
+    expect(JSON.stringify(sent)).not.toContain("公開しない事情");
+  });
+
+  it("requires who and why for a cancelled approval, and keeps a rejection final", async () => {
+    const data = await fixture();
+    const approved = await approvedLeave(data, "2026-07-20");
+    const update = (id: string, values: Partial<typeof leaveRequests.$inferInsert>) =>
+      client.db.update(leaveRequests).set(values).where(eq(leaveRequests.id, id));
+    const cancelled = { cancelledAt: new Date(), status: "cancelled" as const };
+    await expect(update(approved.id, cancelled)).rejects.toThrow();
+    await expect(
+      update(approved.id, { ...cancelled, cancelledByUserId: data.admin.userId }),
+    ).rejects.toThrow();
+    await expect(update(approved.id, { cancelReason: "承認中" })).rejects.toThrow();
+    const [elsewhere] = await client.db
+      .insert(organizations)
+      .values({ name: "別の組織", timezone: "Asia/Tokyo" })
+      .returning();
+    const [outsider] = await client.db
+      .insert(users)
+      .values({
+        displayName: "別組織の管理者",
+        email: "outsider@example.com",
+        organizationId: elsewhere.id,
+        role: "hr_admin",
+        status: "active",
+      })
+      .returning();
+    await expect(update(approved.id, { requestedByUserId: outsider.id })).rejects.toThrow();
+    await expect(
+      update(approved.id, { ...cancelled, cancelledByUserId: outsider.id, cancelReason: "別組織" }),
+    ).rejects.toThrow();
+
+    const { request: rejected } = await createLeaveRequest(client.db, data.employeeActor, {
+      from: "2026-07-21",
+      leaveTypeId: data.leaveType.id,
+      reason: "私用",
+      to: "2026-07-21",
+      unit: "full_day",
+    });
+    await rejectLeaveRequest(client.db, data.admin, rejected.id, "人員不足");
+    await expect(
+      update(rejected.id, {
+        ...cancelled,
+        cancelledByUserId: data.admin.userId,
+        cancelReason: "却下後",
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("takes a confirmed absence back once, so the day can be settled again", async () => {
+    const data = await fixture();
+    const target = { employeeId: data.employee.id, workDate: "2026-07-17" };
+    await confirmAbsence(client.db, data.admin, { ...target, reason: "連絡のない欠勤" });
+    expect(await dayStatus(data, "2026-07-17")).toBe("absence");
+    await expect(
+      revokeAbsence(client.db, data.admin, { ...target, reason: " " }),
+    ).rejects.toBeInstanceOf(LeaveRequestValidationError);
+    await expect(
+      revokeAbsence(client.db, data.employeeActor, { ...target, reason: "権限なし" }),
+    ).rejects.toBeInstanceOf(AuthorizationError);
+
+    await expect(
+      revokeAbsence(client.db, data.admin, { ...target, reason: "出勤していたため" }),
+    ).resolves.toMatchObject({
+      confirmedByUserId: data.admin.userId,
+      reason: "連絡のない欠勤",
+      revokeReason: "出勤していたため",
+      revokedByUserId: data.admin.userId,
+    });
+    expect(await dayStatus(data, "2026-07-17")).toBe("unresolved");
+    await expect(
+      revokeAbsence(client.db, data.admin, { ...target, reason: "二度目" }),
+    ).rejects.toBeInstanceOf(LeaveRequestConflictError);
+    await confirmAbsence(client.db, data.admin, { ...target, reason: "やはり欠勤" });
+    expect(await dayStatus(data, "2026-07-17")).toBe("absence");
+    await expect(
+      client.db
+        .select()
+        .from(auditLogs)
+        .where(and(eq(auditLogs.action, "absence_revoked"), eq(auditLogs.entityType, "absence"))),
+    ).resolves.toHaveLength(1);
+
+    await client.db.insert(attendanceMonthPeriods).values({
+      currentRevision: 1,
+      nextRevision: 2,
+      organizationId: data.organization.id,
+      status: "closed",
+      targetMonth: "2026-07",
+    });
+    await expect(
+      revokeAbsence(client.db, data.admin, { ...target, reason: "締め後" }),
     ).rejects.toBeInstanceOf(AttendanceClosingConflictError);
   });
 });

@@ -148,6 +148,13 @@
       "when": 1797952772424,
       "tag": "0020_user_setup_link_issued",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797996147825,
+      "tag": "0021_cancel_approved_leave",
+      "breakpoints": true
     }
   ]
 }

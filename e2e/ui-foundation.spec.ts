@@ -1529,8 +1529,8 @@ test("proxy attendance correction is returned, revised, approved, and closed thr
   await page.getByRole("combobox", { name: "対象従業員" }).selectOption(targetEmployee!.id);
   await page.getByLabel("代理作成理由").fill("本人から電話で依頼を受けたため");
   await page.getByLabel("勤務日").fill(workDate);
-  await page.getByLabel("出勤時刻").fill(`${workDate}T09:00`);
-  await page.getByLabel("退勤時刻").fill(`${workDate}T18:00`);
+  await page.getByLabel("1件目の時刻").fill(`${workDate}T09:00`);
+  await page.getByLabel("2件目の時刻").fill(`${workDate}T18:00`);
   await page.getByLabel("申請理由").fill("代理作成から差し戻し・再申請までを確認");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
@@ -1540,7 +1540,7 @@ test("proxy attendance correction is returned, revised, approved, and closed thr
       response.url().endsWith("/api/attendance/corrections") &&
       response.request().method() === "POST",
   );
-  await page.locator(".approval-proxy-form").getByRole("button").click();
+  await page.getByRole("button", { name: "通常の検証を行って代理申請" }).click();
   expect((await proxyRequest).status()).toBe(201);
   await page.setViewportSize({ height: 900, width: 1280 });
 
@@ -2489,5 +2489,263 @@ test("a lost password is replaced through a link from HR", async ({ browser, pag
   expect(oldPassword.ok()).toBe(false);
   await elsewhere.close();
   await visitor.close();
+  expect(problems).toEqual([]);
+});
+
+/** The employee of these tests, and what HR does for them through the API. */
+async function employeeRecordId(page: Page) {
+  const { employees } = (await (await page.request.get("/api/employees?status=all")).json()) as {
+    employees: Array<{ employeeNumber: string; id: string }>;
+  };
+  return employees.find((item) => item.employeeNumber === employee.employeeNumber)!.id;
+}
+
+/** Approves the newest correction for the day; the reviewer is signed in already. */
+async function approveCorrection(page: Page, workDate: string) {
+  const { requests } = (await (
+    await page.request.get("/api/attendance/correction-reviews?status=pending")
+  ).json()) as { requests: Array<{ id: string; workDate: string }> };
+  const pending = requests.find((item) => item.workDate === workDate);
+  expect(pending).toBeTruthy();
+  const approved = await page.request.patch(`/api/attendance/correction-reviews/${pending!.id}`, {
+    data: { decision: "approve" },
+  });
+  expect(approved.ok(), await approved.text()).toBe(true);
+}
+
+/** The calendar starts when it is first activated; the tests below work on days of September. */
+async function activateSeptemberCalendar(page: Page) {
+  const effectiveFrom = "2026-09-01";
+  const { patterns } = (await (await page.request.get("/api/calendar")).json()) as {
+    patterns: Array<{ effectiveFrom: string; status: string }>;
+  };
+  if (patterns.some((item) => item.status === "active" && item.effectiveFrom <= effectiveFrom))
+    return;
+  const draft = await page.request.post("/api/calendar", {
+    data: {
+      action: "create_draft",
+      effectiveFrom,
+      fridayWorkday: true,
+      mondayWorkday: true,
+      thursdayWorkday: true,
+      tuesdayWorkday: true,
+      wednesdayWorkday: true,
+    },
+  });
+  expect(draft.status(), await draft.text()).toBe(201);
+  const { pattern } = (await draft.json()) as { pattern: { id: string } };
+  const activated = await page.request.post("/api/calendar", {
+    data: { action: "activate", effectiveFrom, patternId: pattern.id },
+  });
+  expect(activated.ok(), await activated.text()).toBe(true);
+}
+
+test("HR takes an approved leave back and requests the remaining day for the employee", async ({
+  page,
+}) => {
+  const problems = collectConsoleProblems(page);
+  const [first, second] = ["2026-09-14", "2026-09-15"];
+  await login(page, hrAdmin.email, hrAdmin.password);
+  await activateSeptemberCalendar(page);
+  const employeeId = await employeeRecordId(page);
+  const { leaveTypes } = (await (await page.request.get("/api/leave/types")).json()) as {
+    leaveTypes: Array<{ code: string; id: string }>;
+  };
+  const leaveTypeId = leaveTypes.find((item) => item.code === "E2EPAID")!.id;
+  const granted = await page.request.post("/api/leave/grants", {
+    data: {
+      action: "grant",
+      employeeId,
+      expiresOn: "2026-10-31",
+      grantedOn: "2026-09-01",
+      leaveTypeId,
+      reason: "取消の検証",
+      units: 6,
+    },
+  });
+  expect(granted.ok(), await granted.text()).toBe(true);
+
+  await login(page, employee.email, employee.password);
+  const requested = await page.request.post("/api/leave/requests", {
+    data: {
+      action: "create",
+      from: first,
+      leaveTypeId,
+      reason: "二日間の旅行",
+      to: second,
+      unit: "full_day",
+    },
+  });
+  expect(requested.ok(), await requested.text()).toBe(true);
+
+  await login(page, hrAdmin.email, hrAdmin.password);
+  const { requests } = (await (
+    await page.request.get("/api/leave/requests?status=pending")
+  ).json()) as { requests: Array<{ id: string; reason: string }> };
+  const leave = requests.find((item) => item.reason === "二日間の旅行")!;
+  const approved = await page.request.post(`/api/leave/requests/${leave.id}`, {
+    data: { action: "approve" },
+  });
+  expect(approved.ok(), await approved.text()).toBe(true);
+
+  await page.setViewportSize({ height: 720, width: 320 });
+  await page.goto("/leave/reviews");
+  await page.getByLabel("状態").selectOption("approved");
+  await page
+    .locator(".review-list button")
+    .filter({ hasText: employee.employeeNumber })
+    .first()
+    .click();
+  await expect(page.getByText("二日間の旅行")).toBeVisible();
+  await page.getByRole("button", { name: "承認を取り消す" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "承認済みの休暇を取り消しますか？" });
+  await expect(dialog).toContainText(formatWorkDate(first));
+  await expect(dialog).toContainText(formatWorkDate(second));
+  await expect(dialog).toContainText("残す日を代理申請で作り直してください");
+  await expect(dialog).toContainText("戻る残高のうち2日は有効期限が切れているため");
+  await expect(dialog.getByRole("button", { name: "承認を取り消す" })).toBeDisabled();
+  await dialog.getByLabel("取消理由").fill("一日目は出社することになったため");
+  expect(await fitsViewport(page)).toBe(true);
+  await page.screenshot({ path: "/tmp/kinmu-v012-cancel-leave-320.png" });
+  await dialog.getByRole("button", { name: "承認を取り消す" }).click();
+  await expect(page.getByText("承認済みの休暇を取り消しました。")).toBeVisible();
+  await expect(page.getByRole("note")).toContainText("取消理由: 一日目は出社することになったため");
+  await expect(page.getByRole("note")).toContainText("労務 管理子");
+  expect(await fitsViewport(page)).toBe(true);
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v012-cancelled-leave-320.png" });
+
+  await page.goto(`/approvals/proxy?employeeId=${employeeId}&date=${second}&kind=leave`);
+  await expect(page.getByRole("combobox", { name: "対象従業員" })).toHaveValue(employeeId);
+  await page.getByLabel("代理作成理由").fill("二日目だけ休むと連絡を受けたため");
+  await page.getByLabel("休暇種別").selectOption(leaveTypeId);
+  await page.getByLabel("申請理由").fill("二日目だけの旅行");
+  await page.getByRole("button", { name: "通常の検証を行って代理申請" }).click();
+  await expect(page.getByText(/代理理由を分けて申請を作成しました/)).toBeVisible();
+
+  await login(page, employee.email, employee.password);
+  await page.goto("/leave?view=history");
+  await expect(
+    page.getByText(/承認後の取消: 一日目は出社することになったため（労務 管理子/),
+  ).toBeVisible();
+  await expect(page.getByRole("table", { name: "自分の休暇台帳" })).toContainText("戻し");
+  expect(await fitsViewport(page)).toBe(true);
+  await page.goto("/notifications");
+  await page.getByText("承認済みの休暇申請が取り消されました").first().click();
+  await expect(page).toHaveURL(/\/requests\//);
+  await expect(page.getByRole("note")).toContainText("承認後に取り消されました");
+  expect(await fitsViewport(page)).toBe(true);
+  expect(problems).toEqual([]);
+});
+
+test("HR confirms an absence, takes it back and settles the day again", async ({ page }) => {
+  const problems = collectConsoleProblems(page);
+  const workDate = "2026-09-16";
+  await login(page, hrAdmin.email, hrAdmin.password);
+  await activateSeptemberCalendar(page);
+  const employeeId = await employeeRecordId(page);
+  await page.setViewportSize({ height: 720, width: 320 });
+  await page.goto("/leave/reviews");
+  const confirm = async (reason: string) => {
+    await page.locator("#absence-employee").selectOption(employeeId);
+    await page.locator("#absence-date").fill(workDate);
+    await page.getByLabel("欠勤理由").fill(reason);
+    await page.getByRole("button", { name: "欠勤として確定" }).click();
+    await expect(page.getByText("未解決の勤務日を欠勤として確定しました。")).toBeVisible();
+  };
+  await confirm("連絡なし");
+  await expect(page.getByLabel("欠勤理由")).toHaveValue("");
+  await expect(page.locator("#absence-date")).toHaveValue("");
+
+  await page.goto(`/attendance?month=2026-09&employeeId=${employeeId}`);
+  const row = page.getByRole("row").filter({ hasText: formatDayOfMonth(workDate) });
+  await expect(row).toContainText("欠勤：連絡なし");
+  await row.getByRole("button", { name: /の欠勤を取り消す$/ }).click();
+  const dialog = page.getByRole("alertdialog", { name: "欠勤の確定を取り消しますか？" });
+  await dialog.getByLabel("取消理由").fill("出勤の連絡を見落としていたため");
+  expect(await fitsViewport(page)).toBe(true);
+  await page.screenshot({ path: "/tmp/kinmu-v012-revoke-absence-320.png" });
+  await dialog.getByRole("button", { name: "欠勤を取り消す" }).click();
+  await expect(page.getByText("欠勤を取り消しました。")).toBeVisible();
+  await expect(row).toContainText("未解決");
+  await expect(row.getByRole("button")).toHaveCount(0);
+  expect(await fitsViewport(page)).toBe(true);
+
+  await page.goto("/leave/reviews");
+  await confirm("やはり欠勤");
+  expect(problems).toEqual([]);
+});
+
+test("a night shift is corrected after midnight, and HR adds its break on request", async ({
+  page,
+}) => {
+  const problems = collectConsoleProblems(page);
+  const [workDate, nextDate] = ["2026-09-17", "2026-09-18"];
+  await login(page, employee.email, employee.password);
+  const started = await page.request.post("/api/attendance/corrections", {
+    data: {
+      entries: [{ occurredAt: `${workDate}T22:00:00+09:00`, type: "clock_in" }],
+      reason: "夜勤の退勤忘れを作る",
+      workDate,
+    },
+  });
+  expect(started.status(), await started.text()).toBe(201);
+  await login(page, hrAdmin.email, hrAdmin.password);
+  await activateSeptemberCalendar(page);
+  await approveCorrection(page, workDate);
+
+  await login(page, employee.email, employee.password);
+  await page.setViewportSize({ height: 720, width: 320 });
+  const day = page
+    .locator(".attendance-day-list article")
+    .filter({ has: page.getByText(formatWorkDate(workDate), { exact: true }) });
+  await page.goto("/attendance/me?month=2026-09");
+  await day.getByRole("button", { name: "修正を申請" }).click();
+  await expect(page.getByText(/日をまたぐ勤務は、翌日の日付で時刻を入力します/)).toBeVisible();
+  await page.getByRole("button", { name: "打刻を追加" }).click();
+  await page.getByLabel("2件目の種別").selectOption("clock_out");
+  await page.getByLabel("2件目の時刻").fill(`${nextDate}T06:00`);
+  await expect(page.getByText("退勤 翌6:00")).toBeVisible();
+  await page.getByLabel("修正理由").fill("退勤ボタンを押し忘れたため");
+  expect(await fitsViewport(page)).toBe(true);
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v012-overnight-320.png" });
+  await page.getByRole("button", { name: "この内容で申請" }).click();
+  await expect(page.getByText("勤怠修正を申請しました。")).toBeVisible();
+
+  await login(page, hrAdmin.email, hrAdmin.password);
+  await page.goto("/approvals?status=pending&requestType=attendance_correction");
+  await page
+    .getByRole("row")
+    .filter({ hasText: formatWorkDate(workDate) })
+    .getByRole("link", { name: /^(内容を確認して審査|詳細を確認)$/ })
+    .click();
+  await expect(page.getByText(/翌6:00/).first()).toBeVisible();
+  await approveCorrection(page, workDate);
+
+  // HR adds the break the employee forgot; the punches already recorded stay as they are.
+  const employeeId = await employeeRecordId(page);
+  await page.goto(`/approvals/proxy?employeeId=${employeeId}&date=${workDate}`);
+  await expect(page.getByLabel("1件目の時刻")).toHaveValue(`${workDate}T22:00`);
+  await expect(page.getByLabel("2件目の時刻")).toHaveValue(`${nextDate}T06:00`);
+  await page.getByRole("button", { name: "打刻を追加" }).click();
+  await page.getByLabel("3件目の時刻").fill(`${nextDate}T01:00`);
+  await page.getByRole("button", { name: "打刻を追加" }).click();
+  await page.getByLabel("4件目の種別").selectOption("break_end");
+  await page.getByLabel("4件目の時刻").fill(`${nextDate}T02:00`);
+  await page.getByLabel("代理作成理由").fill("本人から電話で依頼を受けたため");
+  await page.getByLabel("申請理由").fill("休憩の打刻漏れ");
+  expect(await fitsViewport(page)).toBe(true);
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v012-proxy-punches-320.png" });
+  await page.getByRole("button", { name: "通常の検証を行って代理申請" }).click();
+  await expect(page.getByText(/代理理由を分けて申請を作成しました/)).toBeVisible();
+  await login(page, owner.email, owner.password);
+  await approveCorrection(page, workDate);
+
+  await login(page, employee.email, employee.password);
+  await page.goto("/attendance/me?month=2026-09");
+  await expect(day.getByRole("list")).toContainText(
+    /出勤22:00休憩開始翌1:00休憩終了翌2:00退勤翌6:00/,
+  );
+  await expect(day).toContainText("7時間00分");
+  expect(await fitsViewport(page)).toBe(true);
   expect(problems).toEqual([]);
 });

@@ -566,8 +566,8 @@ const stateLabels: Record<PunchType | "none", string> = {
   none: "未出勤",
 };
 
-/** The longest shift a punch can end; anything longer is a forgotten punch, not work. */
-const MAX_SHIFT_MS = 24 * 60 * 60 * 1000;
+/** The longest shift a punch or a correction can end; anything longer is a mistake, not work. */
+export const MAX_SHIFT_MS = 24 * 60 * 60 * 1000;
 
 async function attendanceContext(db: AppDatabase, actor: SessionActor, instant: Date) {
   const [context] = await db

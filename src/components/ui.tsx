@@ -869,7 +869,8 @@ export function ConfirmDialog({
 
     const previouslyFocused =
       returnFocusRef?.current ?? (document.activeElement as HTMLElement | null);
-    cancelButtonRef.current?.focus();
+    // Without scrolling: a long explanation is read from its start.
+    cancelButtonRef.current?.focus({ preventScroll: true });
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         onCancelRef.current();

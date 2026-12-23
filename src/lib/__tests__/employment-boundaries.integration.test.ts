@@ -10,6 +10,7 @@ import {
   inspectAttendanceMonth,
   listClosedAttendanceSnapshots,
 } from "@/lib/attendance-closing";
+import { GET as punchesGet } from "@/app/api/attendance/corrections/punches/route";
 import { createAttendanceCorrection } from "@/lib/attendance-corrections";
 import { projectOperationalAttendanceMonth } from "@/lib/attendance-operations";
 import { createSession, SESSION_COOKIE_NAME } from "@/lib/auth";
@@ -483,5 +484,202 @@ describeDatabase("employment boundaries and unfinished shifts", () => {
     await expect(c.punch("clock_out", "2026-12-02")).resolves.toMatchObject({
       recordedWorkDate: "2026-12-02",
     });
+  });
+
+  /** A correction whose times name their own date, as in a night shift. */
+  const correctShift = (
+    c: Awaited<ReturnType<typeof fixture>>,
+    workDate: string,
+    times: [string, string][],
+    actor = c.self,
+  ) =>
+    createAttendanceCorrection(db, actor, {
+      ...(actor === c.self ? {} : { employeeId: c.employee.id, proxyReason: "本人の依頼" }),
+      entries: times.map(([type, local]) => ({ occurredAt: instant(local), type })),
+      reason: "日をまたぐ勤務",
+      workDate,
+    });
+
+  it("corrects a forgotten 退勤 after midnight, on the month the shift began", async () => {
+    const c = await fixture({ schedule: ["22:00", "06:00"] });
+    at("2026-11-30T22:00");
+    await c.punch("clock_in");
+    at("2026-12-02T09:00");
+    await correctShift(c, "2026-11-30", [
+      ["clock_in", "2026-11-30T22:00"],
+      ["break_start", "2026-12-01T01:00"],
+      ["break_end", "2026-12-01T02:00"],
+      ["clock_out", "2026-12-01T06:00"],
+    ]);
+    await c.review("approve");
+    expect((await c.month()).get("2026-11-30")).toMatchObject({
+      breakMinutes: 60,
+      operationalStatus: "worked",
+      workedMinutes: 420,
+    });
+    expect((await c.month("2026-12")).get("2026-12-01")).toMatchObject({
+      operationalStatus: "unresolved",
+    });
+  });
+
+  it("limits a corrected shift to 24 hours from a first punch on the work date", async () => {
+    const c = await fixture();
+    at("2026-11-20T09:00");
+    const tooLong: [string, string][] = [
+      ["clock_in", "2026-11-10T09:00"],
+      ["clock_out", "2026-11-11T09:01"],
+    ];
+    await expect(correctShift(c, "2026-11-10", tooLong)).rejects.toThrow("24時間以内");
+    await expect(correctShift(c, "2026-11-10", tooLong, c.hr)).rejects.toThrow("24時間以内");
+    for (const workDate of ["2026-11-09", "2026-11-11"])
+      await expect(
+        correctShift(c, workDate, [
+          ["clock_in", "2026-11-10T09:00"],
+          ["clock_out", "2026-11-10T18:00"],
+        ]),
+      ).rejects.toThrow("最初の打刻は対象勤務日");
+    await correctShift(c, "2026-11-10", [
+      ["clock_in", "2026-11-10T09:00"],
+      ["clock_out", "2026-11-11T09:00"],
+    ]);
+    await c.review("approve");
+    expect((await c.month()).get("2026-11-10")).toMatchObject({ workedMinutes: 1440 });
+  });
+
+  it("refuses a correction that overlaps the punches of the day before or after", async () => {
+    const c = await fixture();
+    await c.work("2026-11-11");
+    at("2026-11-12T22:00");
+    const overnight = (end: string): [string, string][] => [
+      ["clock_in", "2026-11-10T22:00"],
+      ["clock_out", `2026-11-11T${end}`],
+    ];
+    await expect(correctShift(c, "2026-11-10", overnight("10:00"))).rejects.toThrow(
+      "2026年11月11日(水)の出勤（9:00）と勤務時間が重なっています",
+    );
+    // Ending as the next shift begins is not an overlap.
+    await correctShift(c, "2026-11-10", overnight("09:00"));
+    await c.review("approve");
+    await expect(
+      correctShift(c, "2026-11-11", [
+        ["clock_in", "2026-11-11T08:30"],
+        ["clock_out", "2026-11-11T18:00"],
+      ]),
+    ).rejects.toThrow("2026年11月10日(火)の退勤（翌9:00）と勤務時間が重なっています");
+  });
+
+  it("keeps a correction pending when the next day was punched during the review", async () => {
+    const c = await fixture();
+    at("2026-11-10T22:00");
+    await c.punch("clock_in");
+    at("2026-11-11T08:00");
+    await correctShift(c, "2026-11-10", [
+      ["clock_in", "2026-11-10T22:00"],
+      ["clock_out", "2026-11-11T10:00"],
+    ]);
+    at("2026-11-11T09:00");
+    await c.punch("clock_in", "2026-11-11");
+    await expect(c.review("approve")).rejects.toMatchObject({
+      message: expect.stringContaining("重なっています"),
+      name: "AttendanceCorrectionConflictError",
+    });
+    await expect(
+      db.select().from(approvalCases).where(eq(approvalCases.status, "pending")),
+    ).resolves.toHaveLength(1);
+  });
+
+  it("lets an administrator correct only the 退勤 and keep the recorded break", async () => {
+    const c = await fixture();
+    for (const [time, type] of [
+      ["09:00", "clock_in"],
+      ["12:00", "break_start"],
+      ["13:00", "break_end"],
+      ["18:00", "clock_out"],
+    ]) {
+      at(`2026-11-10T${time}`);
+      await c.punch(type);
+    }
+    const read = async (actor: SessionActor, employeeId = c.employee.id) => {
+      const session = await createSession(db, actor.userId);
+      return punchesGet(
+        new Request(
+          `http://localhost/api/attendance/corrections/punches?employeeId=${employeeId}&workDate=2026-11-10`,
+          { headers: { cookie: `${SESSION_COOKIE_NAME}=${session.token}` } },
+        ),
+      );
+    };
+    expect((await read(c.self)).status).toBe(403);
+    expect((await read(c.hr, "00000000-0000-4000-8000-000000000000")).status).toBe(403);
+    const [otherOrganization] = await db
+      .insert(organizations)
+      .values({ name: "別会社", timezone: "Asia/Tokyo" })
+      .returning();
+    const [outsider] = await db
+      .insert(users)
+      .values(
+        (["hr_admin", "approver"] as const).map((role) => ({
+          displayName: role,
+          email: `outside-${role}@example.com`,
+          organizationId: role === "approver" ? c.organization.id : otherOrganization.id,
+          role,
+          status: "active" as const,
+        })),
+      )
+      .returning();
+    expect((await read({ ...c.hr, userId: outsider.id })).status).toBe(403);
+
+    const response = await read(c.hr);
+    expect(response.status).toBe(200);
+    const { punches } = (await response.json()) as {
+      punches: Array<{ id: string; occurredAt: string; type: string }>;
+    };
+    expect(punches.map((punch) => punch.type)).toEqual([
+      "clock_in",
+      "break_start",
+      "break_end",
+      "clock_out",
+    ]);
+    await createAttendanceCorrection(db, c.hr, {
+      employeeId: c.employee.id,
+      entries: punches.map((punch) => ({
+        occurredAt: punch.type === "clock_out" ? instant("2026-11-10T19:00") : punch.occurredAt,
+        originalEventId: punch.id,
+        type: punch.type,
+      })),
+      proxyReason: "本人の依頼",
+      reason: "退勤を直す",
+      workDate: "2026-11-10",
+    });
+    await c.review("approve");
+    expect((await c.month()).get("2026-11-10")).toMatchObject({
+      breakMinutes: 60,
+      workedMinutes: 540,
+    });
+  });
+
+  it("lets an administrator request overtime for an employee", async () => {
+    const c = await fixture();
+    await db.insert(overtimeRequestPolicies).values({
+      ...c.activation,
+      effectiveFrom: "2026-01-01",
+      minuteIncrement: 15,
+      organizationId: c.organization.id,
+      requirePriorApproval: false,
+      status: "active",
+    });
+    await createOvertimeWorkRequest(db, c.hr, {
+      employeeId: c.employee.id,
+      endTime: "19:00",
+      kind: "overtime",
+      plannedBreakMinutes: 0,
+      proxyReason: "本人の依頼",
+      reason: "棚卸し",
+      startTime: "18:00",
+      workDate: "2026-11-10",
+    });
+    await c.review("approve");
+    await expect(
+      db.select().from(approvalCases).where(eq(approvalCases.status, "approved")),
+    ).resolves.toMatchObject([{ requestType: "overtime", submittedOnBehalf: true }]);
   });
 });

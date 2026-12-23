@@ -169,6 +169,7 @@ export const auditAction = pgEnum("audit_action", [
   "leave_request_approved",
   "leave_request_rejected",
   "absence_changed",
+  "absence_revoked",
   "overtime_policy_created",
   "overtime_policy_activated",
   "overtime_policy_changed",
@@ -559,6 +560,11 @@ export const leaveRequests = pgTable(
     consumesBalance: boolean("consumes_balance").notNull(),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    /** Set only when an approved leave is cancelled; its reviewer is kept. */
+    cancelledByUserId: uuid("cancelled_by_user_id").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    cancelReason: text("cancel_reason"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -567,7 +573,11 @@ export const leaveRequests = pgTable(
     check("leave_requests_base_balance_version_nonnegative", sql`${table.baseBalanceVersion} >= 0`),
     check(
       "leave_requests_status_details_valid",
-      sql`(${table.status} = 'pending' AND ${table.reviewerUserId} IS NULL AND ${table.reviewedAt} IS NULL AND ${table.cancelledAt} IS NULL) OR (${table.status} = 'returned' AND ${table.reviewerUserId} IS NOT NULL AND ${table.reviewedAt} IS NOT NULL AND length(trim(${table.reviewComment})) > 0 AND ${table.cancelledAt} IS NULL) OR (${table.status} = 'approved' AND ${table.reviewerUserId} IS NOT NULL AND ${table.reviewedAt} IS NOT NULL AND ${table.cancelledAt} IS NULL) OR (${table.status} = 'rejected' AND ${table.reviewerUserId} IS NOT NULL AND ${table.reviewedAt} IS NOT NULL AND length(trim(${table.reviewComment})) > 0 AND ${table.cancelledAt} IS NULL) OR (${table.status} = 'cancelled' AND ${table.reviewerUserId} IS NULL AND ${table.reviewedAt} IS NULL AND ${table.cancelledAt} IS NOT NULL)`,
+      sql`(${table.status}::text = 'pending' AND ${table.reviewerUserId} IS NULL AND ${table.reviewedAt} IS NULL AND ${table.cancelledAt} IS NULL) OR (${table.status}::text = 'returned' AND ${table.reviewerUserId} IS NOT NULL AND ${table.reviewedAt} IS NOT NULL AND length(trim(${table.reviewComment})) > 0 AND ${table.cancelledAt} IS NULL) OR (${table.status}::text = 'approved' AND ${table.reviewerUserId} IS NOT NULL AND ${table.reviewedAt} IS NOT NULL AND ${table.cancelledAt} IS NULL) OR (${table.status}::text = 'rejected' AND ${table.reviewerUserId} IS NOT NULL AND ${table.reviewedAt} IS NOT NULL AND length(trim(${table.reviewComment})) > 0 AND ${table.cancelledAt} IS NULL) OR (${table.status}::text = 'cancelled' AND (${table.reviewerUserId} IS NULL) = (${table.reviewedAt} IS NULL) AND ${table.cancelledAt} IS NOT NULL)`,
+    ),
+    check(
+      "leave_requests_cancellation_details_valid",
+      sql`(${table.status}::text = 'cancelled' AND ${table.reviewerUserId} IS NOT NULL AND ${table.cancelledByUserId} IS NOT NULL AND ${table.cancelReason} IS NOT NULL AND length(trim(${table.cancelReason})) > 0) OR ((${table.status}::text <> 'cancelled' OR ${table.reviewerUserId} IS NULL) AND ${table.cancelledByUserId} IS NULL AND ${table.cancelReason} IS NULL)`,
     ),
     index("leave_requests_org_status_created_idx").on(
       table.organizationId,
@@ -1233,7 +1243,7 @@ export const approvalCases = pgTable(
     check("approval_cases_version_nonnegative", sql`${table.version} >= 0`),
     check(
       "approval_cases_status_details_valid",
-      sql`(${table.status}::text = 'pending' AND ${table.reviewerUserId} IS NULL AND ${table.reviewedAt} IS NULL AND ${table.cancelledAt} IS NULL) OR (${table.status}::text = 'returned' AND ${table.reviewerUserId} IS NOT NULL AND ${table.reviewedAt} IS NOT NULL AND length(trim(${table.reviewComment})) > 0 AND ${table.cancelledAt} IS NULL) OR (${table.status}::text = 'approved' AND ${table.reviewerUserId} IS NOT NULL AND ${table.reviewedAt} IS NOT NULL AND ${table.cancelledAt} IS NULL) OR (${table.status}::text = 'rejected' AND ${table.reviewerUserId} IS NOT NULL AND ${table.reviewedAt} IS NOT NULL AND length(trim(${table.reviewComment})) > 0 AND ${table.cancelledAt} IS NULL) OR (${table.status}::text = 'cancelled' AND ${table.reviewerUserId} IS NULL AND ${table.reviewedAt} IS NULL AND ${table.cancelledAt} IS NOT NULL)`,
+      sql`(${table.status}::text = 'pending' AND ${table.reviewerUserId} IS NULL AND ${table.reviewedAt} IS NULL AND ${table.cancelledAt} IS NULL) OR (${table.status}::text = 'returned' AND ${table.reviewerUserId} IS NOT NULL AND ${table.reviewedAt} IS NOT NULL AND length(trim(${table.reviewComment})) > 0 AND ${table.cancelledAt} IS NULL) OR (${table.status}::text = 'approved' AND ${table.reviewerUserId} IS NOT NULL AND ${table.reviewedAt} IS NOT NULL AND ${table.cancelledAt} IS NULL) OR (${table.status}::text = 'rejected' AND ${table.reviewerUserId} IS NOT NULL AND ${table.reviewedAt} IS NOT NULL AND length(trim(${table.reviewComment})) > 0 AND ${table.cancelledAt} IS NULL) OR (${table.status}::text = 'cancelled' AND (${table.reviewerUserId} IS NULL) = (${table.reviewedAt} IS NULL) AND ${table.cancelledAt} IS NOT NULL)`,
     ),
     uniqueIndex("approval_cases_attendance_correction_unique").on(
       table.attendanceCorrectionRequestId,

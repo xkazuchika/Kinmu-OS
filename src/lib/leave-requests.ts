@@ -25,11 +25,13 @@ import {
   leaveTransactions,
   leaveTypes,
   organizations,
+  users,
 } from "@/lib/db/schema";
 import {
   consumeLeaveBalance,
   getLeaveBalance,
   LeaveLedgerValidationError,
+  reverseLeaveConsumption,
 } from "@/lib/leave-ledger";
 import { addDays, workDateFor, type WorkDate } from "@/lib/time";
 import { resolveWorkSchedule, validateWorkDate } from "@/lib/work-calendar";
@@ -531,6 +533,94 @@ export async function cancelLeaveRequest(db: AppDatabase, actor: SessionActor, r
   });
 }
 
+/**
+ * Cancels an approved leave as a whole. HR and owners do it for others; the employee on leave
+ * asks one of them. The approval stays on record next to who cancelled it and why.
+ */
+export async function cancelApprovedLeaveRequest(
+  db: AppDatabase,
+  actor: SessionActor,
+  requestId: string,
+  reasonInput: string,
+) {
+  requirePermission(actor, "leave:manage");
+  const reason = required(reasonInput, "取消理由");
+  const preflight = await db
+    .select({ employeeUserId: employees.userId, workDate: leaveRequestDays.workDate })
+    .from(leaveRequestDays)
+    .innerJoin(leaveRequests, eq(leaveRequests.id, leaveRequestDays.requestId))
+    .innerJoin(employees, eq(employees.id, leaveRequests.employeeId))
+    .where(
+      and(eq(leaveRequests.id, requestId), eq(leaveRequests.organizationId, actor.organizationId)),
+    );
+  if (!preflight.length) throw new LeaveRequestValidationError("休暇申請を確認できませんでした。");
+  if (preflight[0].employeeUserId === actor.userId) {
+    throw new AuthorizationError(
+      "自分の承認済み休暇は取り消せません。別の管理者へ依頼してください。",
+    );
+  }
+  const months = [...new Set(preflight.map((row) => row.workDate.slice(0, 7)))].sort();
+  return db.transaction(async (transaction) => {
+    await lockApprovalCaseForDomain(transaction, actor.organizationId, {
+      leaveRequestId: requestId,
+    });
+    for (const month of months) await lockAttendanceMonth(transaction, actor.organizationId, month);
+    const days = await transaction
+      .select()
+      .from(leaveRequestDays)
+      .where(eq(leaveRequestDays.requestId, requestId));
+    for (const day of days)
+      await assertAttendanceMonthOpen(transaction, actor.organizationId, day.workDate);
+    const [cancelled] = await transaction
+      .update(leaveRequests)
+      .set({
+        cancelledAt: new Date(),
+        cancelledByUserId: actor.userId,
+        cancelReason: reason,
+        status: "cancelled",
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(leaveRequests.id, requestId),
+          eq(leaveRequests.organizationId, actor.organizationId),
+          eq(leaveRequests.status, "approved"),
+        ),
+      )
+      .returning();
+    if (!cancelled) throw new LeaveRequestConflictError();
+    if (cancelled.consumesBalance) {
+      await reverseLeaveConsumption(transaction, actor, {
+        employeeId: cancelled.employeeId,
+        leaveTypeId: cancelled.leaveTypeId,
+        reason: `休暇申請 ${cancelled.id} の承認取消`,
+        requestId: cancelled.id,
+      });
+    }
+    await syncApprovalCaseStatus(transaction, {
+      actorUserId: actor.userId,
+      expectedStatus: "approved",
+      organizationId: actor.organizationId,
+      reference: { leaveRequestId: cancelled.id },
+      status: "cancelled",
+    });
+    await recordAudit(transaction, {
+      action: "leave_request_cancelled",
+      actorUserId: actor.userId,
+      entityId: cancelled.id,
+      entityType: "leave_request",
+      metadata: {
+        employeeId: cancelled.employeeId,
+        fromStatus: "approved",
+        reason,
+        units: days.reduce((sum, day) => sum + day.units, 0),
+      },
+      organizationId: actor.organizationId,
+    });
+    return cancelled;
+  });
+}
+
 async function activePunches(
   db: LeaveQueryDatabase,
   organizationId: string,
@@ -555,6 +645,15 @@ async function activePunches(
       ),
     )
     .orderBy(asc(attendanceDays.workDate), asc(attendanceEvents.occurredAt));
+}
+
+async function userDisplayName(db: LeaveQueryDatabase, userId: string) {
+  const [user] = await db
+    .select({ displayName: users.displayName })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return user?.displayName ?? null;
 }
 
 export async function getLeaveReviewDetail(
@@ -614,7 +713,33 @@ export async function getLeaveReviewDetail(
         .where(eq(leaveGrantLots.accountId, balance.accountId))
         .orderBy(asc(leaveGrantLots.expiresOn), asc(leaveGrantLots.grantedOn))
     : [];
-  return { balance, days, existingLeave: existingLeave ?? null, lots, punches, request, schedules };
+  const [employee] = await db
+    .select({ userId: employees.userId })
+    .from(employees)
+    .where(eq(employees.id, request.employeeId))
+    .limit(1);
+  const consumedLots = await db
+    .select({ expiresOn: leaveGrantLots.expiresOn, units: leaveTransactions.units })
+    .from(leaveTransactions)
+    .innerJoin(leaveGrantLots, eq(leaveGrantLots.id, leaveTransactions.grantLotId))
+    .where(
+      and(eq(leaveTransactions.requestId, request.id), eq(leaveTransactions.kind, "consumption")),
+    );
+  return {
+    balance,
+    cancelledByName: request.cancelledByUserId
+      ? await userDisplayName(db, request.cancelledByUserId)
+      : null,
+    consumedLots: consumedLots.map((lot) => ({ expiresOn: lot.expiresOn, units: -lot.units })),
+    days,
+    existingLeave: existingLeave ?? null,
+    lots,
+    ownLeave: employee?.userId === actor.userId,
+    punches,
+    request,
+    reviewerName: request.reviewerUserId ? await userDisplayName(db, request.reviewerUserId) : null,
+    schedules,
+  };
 }
 
 export async function approveLeaveRequest(
@@ -893,6 +1018,52 @@ export async function confirmAbsence(
       .returning();
     await recordAudit(transaction, {
       action: "absence_changed",
+      actorUserId: actor.userId,
+      entityId: absence.id,
+      entityType: "absence",
+      metadata: { employeeId: input.employeeId, reason, workDate },
+      organizationId: actor.organizationId,
+    });
+    return absence;
+  });
+}
+
+/** Takes a confirmed absence back; without any other record the day is unresolved again. */
+export async function revokeAbsence(
+  db: AppDatabase,
+  actor: SessionActor,
+  input: { employeeId: string; reason: string; workDate: string },
+) {
+  requirePermission(actor, "leave:manage");
+  const workDate = validateWorkDate(input.workDate);
+  const reason = required(input.reason, "取消理由");
+  return db.transaction(async (transaction) => {
+    await lockAttendanceMonth(transaction, actor.organizationId, workDate.slice(0, 7));
+    await assertAttendanceMonthOpen(transaction, actor.organizationId, workDate);
+    const [absence] = await transaction
+      .update(absenceRecords)
+      .set({
+        revokedAt: new Date(),
+        revokedByUserId: actor.userId,
+        revokeReason: reason,
+        version: sql`${absenceRecords.version} + 1`,
+      })
+      .where(
+        and(
+          eq(absenceRecords.organizationId, actor.organizationId),
+          eq(absenceRecords.employeeId, input.employeeId),
+          eq(absenceRecords.workDate, workDate),
+          isNull(absenceRecords.revokedAt),
+        ),
+      )
+      .returning();
+    if (!absence) {
+      throw new LeaveRequestConflictError(
+        "この日の欠勤はすでに取り消されているか、確定されていません。最新の状態を確認してください。",
+      );
+    }
+    await recordAudit(transaction, {
+      action: "absence_revoked",
       actorUserId: actor.userId,
       entityId: absence.id,
       entityType: "absence",

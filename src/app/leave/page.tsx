@@ -23,7 +23,7 @@ import {
 } from "@/components/ui";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import type { ApprovalCaseStatus } from "@/lib/approval-types";
-import { formatDate, formatWorkDate } from "@/lib/date-format";
+import { formatDate, formatDateTime, formatWorkDate } from "@/lib/date-format";
 import {
   formatLeaveUnits,
   leaveTransactionKindLabels,
@@ -52,6 +52,9 @@ type Balance = {
 };
 type LeaveRequest = {
   approvalCaseId: string | null;
+  cancelledAt: string | null;
+  cancelledByName: string | null;
+  cancelReason: string | null;
   createdAt: string;
   id: string;
   leaveTypeCode: string;
@@ -387,7 +390,7 @@ export default function MyLeavePage() {
           <div>
             <h2 id="leave-history-heading">申請履歴</h2>
             <p>
-              審査待ちの申請はここで取り消せます。差し戻された申請は、理由を確認して修正するか取り消します。
+              審査待ちの申請はここで取り消せます。差し戻された申請は、理由を確認して修正するか取り消します。承認済みの休暇の取消は、管理者へ連絡してください。
             </p>
           </div>
           {requests.length === 0 ? (
@@ -420,6 +423,15 @@ export default function MyLeavePage() {
                         <>
                           <br />
                           <small>審査コメント: {request.reviewComment}</small>
+                        </>
+                      ) : null}
+                      {request.cancelReason && request.cancelledAt ? (
+                        <>
+                          <br />
+                          <small>
+                            承認後の取消: {request.cancelReason}（{request.cancelledByName}・
+                            {formatDateTime(request.cancelledAt, timezone)}）
+                          </small>
                         </>
                       ) : null}
                     </td>

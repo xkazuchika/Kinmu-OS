@@ -13,6 +13,7 @@ import {
   TextareaField,
   Toast,
 } from "@/components/ui";
+import { ApprovalCancellationNotice } from "@/components/approval-cancellation";
 import type { ApprovalCaseStatus } from "@/lib/approval-types";
 import type { PunchType } from "@/lib/attendance";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
@@ -28,7 +29,10 @@ type LeaveRequest = {
   id: string;
   leaveTypeCode: string;
   leaveTypeName: string;
+  cancelledAt: string | null;
+  cancelReason: string | null;
   reason: string;
+  reviewedAt: string | null;
   status: ApprovalCaseStatus;
 };
 type ReviewDetail = {
@@ -38,11 +42,15 @@ type ReviewDetail = {
     pendingUnits: number;
     version: number;
   } | null;
+  cancelledByName: string | null;
+  consumedLots: Array<{ expiresOn: string | null; units: number }>;
   days: Array<{ scheduledMinutes: number; units: number; workDate: string }>;
   existingLeave: { requestId: string; workDate: string } | null;
   lots: Array<{ expiresOn: string | null; grantedOn: string; grantedUnits: number; id: string }>;
+  ownLeave: boolean;
   punches: Array<{ eventId: string; type: PunchType; workDate: string }>;
   request: LeaveRequest;
+  reviewerName: string | null;
   schedules: Array<{
     calendarLabel: string;
     dayKind: string;
@@ -64,6 +72,8 @@ export default function LeaveReviewPage() {
   const [detail, setDetail] = useState<ReviewDetail>();
   const [approval, setApproval] = useState<ReviewDetail>();
   const [rejectComment, setRejectComment] = useState("");
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
   const [error, setError] = useState<string>();
   const [success, setSuccess] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
@@ -137,9 +147,31 @@ export default function LeaveReviewPage() {
     await load();
   }
 
+  async function cancelApproval() {
+    if (!detail) return;
+    setSubmitting(true);
+    setError(undefined);
+    setSuccess(undefined);
+    const response = await fetch(`/api/leave/requests/${detail.request.id}`, {
+      body: JSON.stringify({ action: "cancel_approved", reason: cancelReason }),
+      headers: { "content-type": "application/json" },
+      method: "POST",
+    });
+    const payload = await readJson(response);
+    setSubmitting(false);
+    setCancelling(false);
+    setCancelReason("");
+    // Whatever the outcome, the list and the detail show the request as it now is.
+    await load();
+    await selectRequest(detail.request.id);
+    if (response.ok) setSuccess("承認済みの休暇を取り消しました。");
+    else setError(String(payload.error ?? "承認済みの休暇を取り消せませんでした。"));
+  }
+
   async function confirmAbsence(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     setSubmitting(true);
     setError(undefined);
     const response = await fetch("/api/leave/absences", {
@@ -158,8 +190,14 @@ export default function LeaveReviewPage() {
       return;
     }
     setSuccess("未解決の勤務日を欠勤として確定しました。");
-    event.currentTarget.reset();
+    form.reset();
   }
+
+  const today = currentWorkDate(timezone);
+  const pastDays = detail?.days.some((day) => day.workDate < today);
+  const expiredUnits = (detail?.consumedLots ?? [])
+    .filter((lot) => lot.expiresOn && lot.expiresOn < today)
+    .reduce((sum, lot) => sum + lot.units, 0);
 
   return (
     <main className="registry-page feature-page">
@@ -286,7 +324,7 @@ export default function LeaveReviewPage() {
                     <dd>{detail.balance ? formatLeaveUnits(detail.balance.pendingUnits) : "—"}</dd>
                   </div>
                   <div>
-                    <dt>承認後の利用可能</dt>
+                    <dt>{detail.request.status === "pending" ? "承認後の利用可能" : "利用可能"}</dt>
                     <dd>
                       {detail.balance ? formatLeaveUnits(detail.balance.availableUnits) : "—"}
                     </dd>
@@ -300,6 +338,35 @@ export default function LeaveReviewPage() {
                   <Toast tone="error">
                     {formatWorkDate(detail.existingLeave.workDate)}に別の休暇申請があります。
                   </Toast>
+                ) : null}
+                {detail.cancelledByName ? (
+                  <ApprovalCancellationNotice
+                    cancellation={{
+                      approvedAt: detail.request.reviewedAt,
+                      approvedByName: detail.reviewerName,
+                      cancelledAt: detail.request.cancelledAt,
+                      cancelledByName: detail.cancelledByName,
+                      reason: detail.request.cancelReason,
+                    }}
+                  />
+                ) : null}
+                {detail.request.status === "approved" ? (
+                  <div className="review-controls">
+                    {detail.ownLeave ? (
+                      <p>自分の承認済み休暇は取り消せません。別の管理者へ依頼してください。</p>
+                    ) : (
+                      <div>
+                        <Button
+                          disabled={submitting}
+                          onClick={() => setCancelling(true)}
+                          type="button"
+                          variant="danger"
+                        >
+                          承認を取り消す
+                        </Button>
+                      </div>
+                    )}
+                  </div>
                 ) : null}
                 {detail.request.status === "pending" ? (
                   <div className="review-controls">
@@ -391,6 +458,60 @@ export default function LeaveReviewPage() {
             ? `${employeeLabel(employees, approval.request.employeeId)}の${approval.request.leaveTypeName}（${approval.days.reduce((sum, day) => sum + day.units, 0) / 2}日）を承認し、残高を消化します。`
             : ""}
         </p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        confirmDisabled={submitting || !cancelReason.trim()}
+        confirmLabel="承認を取り消す"
+        onCancel={() => {
+          setCancelling(false);
+          setCancelReason("");
+        }}
+        onConfirm={() => void cancelApproval()}
+        open={cancelling && Boolean(detail)}
+        title="承認済みの休暇を取り消しますか？"
+      >
+        {detail ? (
+          <>
+            <p>
+              {employeeLabel(employees, detail.request.employeeId)}の{detail.request.leaveTypeName}
+              を、次のすべての日で取り消します。
+              {detail.balance ? "消化した残高は元の付与へ戻ります。" : ""}
+            </p>
+            <ul>
+              {detail.days.map((day) => (
+                <li key={day.workDate}>
+                  {formatWorkDate(day.workDate)}・{day.units === 2 ? "全日" : "半日"}
+                </li>
+              ))}
+            </ul>
+            {detail.days.length > 1 ? (
+              <p>
+                一部の日だけを残す場合は、取り消した後に、残す日を代理申請で作り直してください。
+              </p>
+            ) : null}
+            {expiredUnits ? (
+              <p>
+                戻る残高のうち{formatLeaveUnits(expiredUnits)}
+                は有効期限が切れているため、利用できません。
+              </p>
+            ) : null}
+            {pastDays ? (
+              <p>
+                過ぎた日に打刻がない場合は未解決に戻ります。勤怠修正・休暇申請・欠勤確定のいずれかで解消してください。
+              </p>
+            ) : null}
+          </>
+        ) : null}
+        <TextareaField
+          id="cancel-approval-reason"
+          description="従業員本人の申請履歴にも表示されます。"
+          label="取消理由"
+          maxLength={500}
+          onChange={(event) => setCancelReason(event.target.value)}
+          required
+          rows={3}
+          value={cancelReason}
+        />
       </ConfirmDialog>
     </main>
   );

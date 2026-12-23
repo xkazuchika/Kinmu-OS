@@ -13,6 +13,7 @@ import {
 import {
   createAttendanceDay,
   effectiveAttendanceEvents,
+  MAX_SHIFT_MS,
   recomputeAttendanceDay,
   validateAttendanceEventSequence,
   type AttendanceEventRecord,
@@ -35,7 +36,9 @@ import {
   users,
 } from "@/lib/db/schema";
 import { assertEmployedOn } from "@/lib/employees";
-import { workDateFor, type WorkDate } from "@/lib/time";
+import { formatTime, formatWorkDate } from "@/lib/date-format";
+import { punchTypeLabels } from "@/lib/display-labels";
+import { addDays, workDateFor, type WorkDate } from "@/lib/time";
 import { assertAttendanceMonthOpen, lockAttendanceMonth } from "@/lib/attendance-closing";
 
 type CorrectionStatus = (typeof attendanceCorrectionRequests.$inferSelect)["status"];
@@ -67,6 +70,7 @@ function validateWorkDate(value: string): WorkDate {
   return value as WorkDate;
 }
 
+/** The punches of one shift: it begins on the work date and may end on the next day. */
 function parseRequestedEntries(
   values: ReadonlyArray<CorrectionEntryInput>,
   workDate: WorkDate,
@@ -80,11 +84,6 @@ function parseRequestedEntries(
     }
     if (!(["clock_in", "clock_out", "break_start", "break_end"] as string[]).includes(value.type)) {
       throw new AttendanceCorrectionValidationError("打刻種別が正しくありません。");
-    }
-    if (workDateFor(occurredAt, timezone) !== workDate) {
-      throw new AttendanceCorrectionValidationError(
-        "打刻時刻は対象勤務日の範囲で入力してください。",
-      );
     }
     return {
       occurredAt,
@@ -100,6 +99,17 @@ function parseRequestedEntries(
       error instanceof Error ? error.message : "打刻の順序が正しくありません。",
     );
   }
+  const [first] = entries;
+  if (first && workDateFor(first.occurredAt, timezone) !== workDate) {
+    throw new AttendanceCorrectionValidationError(
+      `最初の打刻は対象勤務日（${formatWorkDate(workDate)}）の時刻で入力してください。`,
+    );
+  }
+  if (first && entries.at(-1)!.occurredAt.getTime() - first.occurredAt.getTime() > MAX_SHIFT_MS) {
+    throw new AttendanceCorrectionValidationError(
+      "打刻時刻は最初の打刻から24時間以内で入力してください。",
+    );
+  }
   const referenced = entries.flatMap((entry) =>
     entry.originalEventId ? [entry.originalEventId] : [],
   );
@@ -107,6 +117,53 @@ function parseRequestedEntries(
     throw new AttendanceCorrectionValidationError("同じ元打刻を複数回指定できません。");
   }
   return entries;
+}
+
+/**
+ * What the requested punches overlap on the day before or after, if anything. A shift lasts 24 hours
+ * at most, so no other day can reach it.
+ */
+async function overlappingShift(
+  db: Pick<AppDatabase, "select">,
+  input: Readonly<{
+    employeeId: string;
+    entries: ReadonlyArray<{ occurredAt: Date }>;
+    timezone: string;
+    workDate: WorkDate;
+  }>,
+) {
+  const first = input.entries[0]?.occurredAt;
+  const last = input.entries.at(-1)?.occurredAt;
+  if (!first || !last) return undefined;
+  const previousDate = addDays(input.workDate, -1);
+  const nextDate = addDays(input.workDate, 1);
+  const punches = await db
+    .select({
+      occurredAt: attendanceEvents.occurredAt,
+      type: attendanceEvents.type,
+      workDate: attendanceDays.workDate,
+    })
+    .from(attendanceEvents)
+    .innerJoin(attendanceDays, eq(attendanceDays.id, attendanceEvents.attendanceDayId))
+    .where(
+      and(
+        eq(attendanceDays.employeeId, input.employeeId),
+        inArray(attendanceDays.workDate, [previousDate, nextDate]),
+        isNull(attendanceEvents.supersededByCorrectionRequestId),
+      ),
+    )
+    .orderBy(asc(attendanceEvents.occurredAt));
+  const previous = punches.filter((punch) => punch.workDate === previousDate).at(-1);
+  const next = punches.find((punch) => punch.workDate === nextDate);
+  const overlap =
+    previous && previous.occurredAt > first
+      ? previous
+      : next && next.occurredAt < last
+        ? next
+        : undefined;
+  return overlap
+    ? `${formatWorkDate(overlap.workDate)}の${punchTypeLabels[overlap.type]}（${formatTime(overlap.occurredAt, input.timezone, overlap.workDate)}）と勤務時間が重なっています。両日の打刻を確認してください。`
+    : undefined;
 }
 
 /** A day that already has punches can be corrected even if it lies outside the employment. */
@@ -178,6 +235,40 @@ function eventSignature(events: ReadonlyArray<{ occurredAt: Date; type: PunchTyp
   return events.map((event) => `${event.type}:${event.occurredAt.toISOString()}`).join("|");
 }
 
+/** The punches in effect on a day, for the administrator who corrects it on someone's behalf. */
+export async function listPunchesForProxyCorrection(
+  db: AppDatabase,
+  actor: SessionActor,
+  input: Readonly<{ employeeId: string; workDate: string }>,
+) {
+  requirePermission(actor, "approvals:manage");
+  const workDate = validateWorkDate(input.workDate);
+  const [employee] = await db
+    .select({ id: employees.id })
+    .from(employees)
+    .where(
+      and(eq(employees.id, input.employeeId), eq(employees.organizationId, actor.organizationId)),
+    )
+    .limit(1);
+  if (!employee) throw new AuthorizationError();
+  return db
+    .select({
+      id: attendanceEvents.id,
+      occurredAt: attendanceEvents.occurredAt,
+      type: attendanceEvents.type,
+    })
+    .from(attendanceEvents)
+    .innerJoin(attendanceDays, eq(attendanceDays.id, attendanceEvents.attendanceDayId))
+    .where(
+      and(
+        eq(attendanceDays.employeeId, employee.id),
+        eq(attendanceDays.workDate, workDate),
+        isNull(attendanceEvents.supersededByCorrectionRequestId),
+      ),
+    )
+    .orderBy(asc(attendanceEvents.occurredAt));
+}
+
 export async function createAttendanceCorrection(
   db: AppDatabase,
   actor: SessionActor,
@@ -246,6 +337,13 @@ export async function createAttendanceCorrection(
     if (eventSignature(originalEvents) === eventSignature(requestedEntries)) {
       throw new AttendanceCorrectionValidationError("元の打刻から変更された内容がありません。");
     }
+    const overlap = await overlappingShift(transaction, {
+      employeeId: context.employeeId,
+      entries: requestedEntries,
+      timezone: context.timezone,
+      workDate,
+    });
+    if (overlap) throw new AttendanceCorrectionValidationError(overlap);
 
     const [request] = await transaction
       .insert(attendanceCorrectionRequests)
@@ -410,6 +508,13 @@ export async function resubmitAttendanceCorrection(
     if (eventSignature(originalEvents) === eventSignature(requestedEntries)) {
       throw new AttendanceCorrectionValidationError("元の打刻から変更された内容がありません。");
     }
+    const overlap = await overlappingShift(transaction, {
+      employeeId: context.employeeId,
+      entries: requestedEntries,
+      timezone: context.timezone,
+      workDate,
+    });
+    if (overlap) throw new AttendanceCorrectionValidationError(overlap);
 
     await transaction
       .delete(attendanceCorrectionEntries)
@@ -861,6 +966,13 @@ export async function reviewAttendanceCorrection(
       detail.request.workDate as WorkDate,
       organization.timezone,
     );
+    const overlap = await overlappingShift(transaction, {
+      employeeId: detail.request.employeeId,
+      entries: requestedEntries,
+      timezone: organization.timezone,
+      workDate: detail.request.workDate as WorkDate,
+    });
+    if (overlap) throw new AttendanceCorrectionConflictError(overlap);
     if (!day) {
       day = await createAttendanceDay(transaction, {
         employeeId: detail.request.employeeId,
