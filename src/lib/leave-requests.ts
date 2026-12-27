@@ -30,7 +30,7 @@ import {
 import {
   consumeLeaveBalance,
   getLeaveBalance,
-  LeaveLedgerValidationError,
+  insufficientLeaveBalance,
   reverseLeaveConsumption,
 } from "@/lib/leave-ledger";
 import { addDays, workDateFor, type WorkDate } from "@/lib/time";
@@ -265,9 +265,7 @@ export async function createLeaveRequest(
       throw new LeaveRequestValidationError(`${duplicate.workDate}には既存の休暇申請があります。`);
     }
     if (preview.leaveType.consumesBalance && preview.afterAvailableUnits! < 0) {
-      throw new LeaveLedgerValidationError(
-        `休暇残高が${Math.abs(preview.afterAvailableUnits!)}単位不足しています。`,
-      );
+      throw insufficientLeaveBalance(-preview.afterAvailableUnits!);
     }
     const [request] = await transaction
       .insert(leaveRequests)
@@ -395,9 +393,7 @@ export async function resubmitLeaveRequest(
       throw new LeaveRequestValidationError(`${duplicate.workDate}には既存の休暇申請があります。`);
     }
     if (preview.leaveType.consumesBalance && preview.afterAvailableUnits! < 0) {
-      throw new LeaveLedgerValidationError(
-        `休暇残高が${Math.abs(preview.afterAvailableUnits!)}単位不足しています。`,
-      );
+      throw insufficientLeaveBalance(-preview.afterAvailableUnits!);
     }
     await transaction.delete(leaveRequestDays).where(eq(leaveRequestDays.requestId, requestId));
     await transaction.insert(leaveRequestDays).values(
@@ -821,8 +817,9 @@ export async function approveLeaveRequest(
         organizationId: actor.organizationId,
       });
       if (!balance.accountId || balance.availableUnits < 0) {
-        throw new LeaveLedgerValidationError(
-          `休暇残高が${Math.abs(Math.min(0, balance.availableUnits)) || days.reduce((sum, day) => sum + day.units, 0)}単位不足しています。`,
+        throw insufficientLeaveBalance(
+          Math.abs(Math.min(0, balance.availableUnits)) ||
+            days.reduce((sum, day) => sum + day.units, 0),
         );
       }
       let version = balance.version;

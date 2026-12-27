@@ -22,6 +22,7 @@ import {
   leaveTypes,
   users,
 } from "@/lib/db/schema";
+import { formatLeaveUnits } from "@/lib/display-labels";
 import { hasLeft } from "@/lib/employee-status";
 import { organizationToday } from "@/lib/organization-time";
 import { validateWorkDate } from "@/lib/work-calendar";
@@ -50,6 +51,13 @@ export class LeaveLedgerConflictError extends Error {
     super(message);
     this.name = "LeaveLedgerConflictError";
   }
+}
+
+/** The shortage is held in half-day units, which the reader does not see. */
+export function insufficientLeaveBalance(missingUnits: number) {
+  return new LeaveLedgerValidationError(
+    `休暇残高が${formatLeaveUnits(missingUnits)}不足しています。`,
+  );
 }
 
 function required(value: string, label: string, maxLength = 200) {
@@ -453,7 +461,7 @@ async function allocateFromLots(
     needed -= units;
     if (needed === 0) break;
   }
-  if (needed > 0) throw new LeaveLedgerValidationError(`休暇残高が${needed}単位不足しています。`);
+  if (needed > 0) throw insufficientLeaveBalance(needed);
   return allocations;
 }
 

@@ -26,6 +26,7 @@ import {
   workRules,
 } from "@/lib/db/schema";
 import {
+  adjustLeaveBalance,
   createLeaveType,
   getLeaveBalance,
   getOwnLeaveLedger,
@@ -237,6 +238,49 @@ describeDatabase("leave request review and absence", () => {
     });
     expect(created.request.status).toBe("pending");
     expect(created.included[0]).toMatchObject({ scheduledMinutes: 240, units: 1 });
+  });
+
+  it("says how many days are missing when the balance runs short", async () => {
+    const { admin, employee, employeeActor, leaveType } = await fixture();
+    const reduce = (units: number) =>
+      adjustLeaveBalance(client.db, admin, {
+        effectiveOn: "2026-07-01",
+        employeeId: employee.id,
+        leaveTypeId: leaveType.id,
+        reason: "誤付与訂正",
+        units,
+      });
+    const days = (to: string) => ({
+      from: "2026-07-21",
+      leaveTypeId: leaveType.id,
+      reason: "私用のため",
+      to,
+      unit: "full_day" as const,
+    });
+
+    await reduce(-18);
+    await expect(createLeaveRequest(client.db, employeeActor, days("2026-07-22"))).rejects.toThrow(
+      "休暇残高が1日不足しています。",
+    );
+    await expect(reduce(-3)).rejects.toThrow("休暇残高が0.5日不足しています。");
+
+    const created = await createLeaveRequest(client.db, employeeActor, days("2026-07-21"));
+    const [approvalCase] = await client.db
+      .select()
+      .from(approvalCases)
+      .where(eq(approvalCases.leaveRequestId, created.request.id));
+    await reviewApprovalCase(client.db, admin, approvalCase.id, {
+      action: "return",
+      comment: "対象日を確認してください。",
+      expectedVersion: approvalCase.version,
+    });
+    await reduce(-1);
+    await expect(
+      resubmitLeaveRequest(client.db, employeeActor, created.request.id, {
+        ...days("2026-07-21"),
+        expectedCaseVersion: approvalCase.version + 1,
+      }),
+    ).rejects.toThrow("休暇残高が0.5日不足しています。");
   });
 
   it("lets the owner cancel only their open pending request and releases the reservation", async () => {
@@ -506,9 +550,9 @@ describeDatabase("leave request review and absence", () => {
       WHERE account_id = ${account.accountId}
       LIMIT 1
     `);
-    await expect(approveLeaveRequest(client.db, admin, created.request.id)).rejects.toBeInstanceOf(
-      LeaveLedgerValidationError,
-    );
+    const approval = approveLeaveRequest(client.db, admin, created.request.id);
+    await expect(approval).rejects.toBeInstanceOf(LeaveLedgerValidationError);
+    await expect(approval).rejects.toThrow("休暇残高が0.5日不足しています。");
     const [preserved] = await client.db
       .select()
       .from(leaveRequests)

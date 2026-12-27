@@ -193,6 +193,20 @@ describe("audit detail rows", () => {
     expect(visibleText(view)).not.toMatch(uuidPattern);
   });
 
+  it.each([
+    ["a grant", "leave_balance_changed", { units: 20 }, "日数", "10日"],
+    ["a one-day grant", "leave_balance_changed", { units: 2 }, "日数", "1日"],
+    ["a reduction", "leave_balance_changed", { units: -1 }, "日数", "-0.5日"],
+    ["an expiry", "leave_balance_changed", { expiredUnits: 3 }, "失効日数", "1.5日"],
+    ["a half-day request", "leave_requested", { requiredUnits: 1 }, "必要日数", "0.5日"],
+    ["an approval", "leave_request_approved", { units: 4 }, "日数", "2日"],
+    ["a cancelled approval", "leave_request_cancelled", { units: 1 }, "日数", "0.5日"],
+    ["a CSV import", "csv_imported", { totalUnits: 41 }, "合計日数", "20.5日"],
+  ])("turns half-day units into days for %s", (_name, action, metadata, label, days) => {
+    const view = auditDetailView(log({ action, metadata }), references, tokyo);
+    expect(view.rows).toEqual([{ key: Object.keys(metadata)[0], label, lines: [days] }]);
+  });
+
   it("names both approvers of a reassignment", () => {
     const view = auditDetailView(
       log({

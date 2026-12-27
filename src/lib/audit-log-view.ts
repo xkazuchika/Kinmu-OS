@@ -18,6 +18,7 @@ import {
 } from "@/lib/date-format";
 import {
   approvalRequestTypeLabels,
+  formatLeaveUnits,
   overtimeReconciliationLabels,
   punchTypeLabels,
 } from "@/lib/display-labels";
@@ -400,7 +401,6 @@ type ValueKind =
   | Readonly<{ kind: "date" }>
   | Readonly<{ kind: "dateList" }>
   | Readonly<{ kind: "datetime" }>
-  | Readonly<{ kind: "days" }>
   | Readonly<{ kind: "department" }>
   | Readonly<{ kind: "duration" }>
   | Readonly<{ kind: "employee" }>
@@ -408,6 +408,8 @@ type ValueKind =
   | Readonly<{ kind: "enumList"; labels: Readonly<Record<string, string>> }>
   | Readonly<{ kind: "hidden" }>
   | Readonly<{ kind: "leaveType" }>
+  /** Leave recorded in half-day units, shown as days. */
+  | Readonly<{ kind: "leaveUnits" }>
   | Readonly<{ kind: "month" }>
   | Readonly<{ kind: "payrollProfile" }>
   | Readonly<{ kind: "punchChanges" }>
@@ -506,12 +508,12 @@ const fieldDefinitions: ReadonlyArray<readonly [string, FieldDefinition]> = [
   ["plannedMinutes", { label: "予定時間", value: { kind: "duration" } }],
   ["policyId", { label: "残業申請ポリシー", value: { kind: "hidden" } }],
   ["excludedDates", { label: "除外した日", value: { kind: "dateList" } }],
-  ["requiredUnits", { label: "必要日数", value: { kind: "days" } }],
-  ["units", { label: "日数", value: { kind: "days" } }],
+  ["requiredUnits", { label: "必要日数", value: { kind: "leaveUnits" } }],
+  ["units", { label: "日数", value: { kind: "leaveUnits" } }],
   ["grantedOn", { label: "付与日", value: date }],
   ["expiresOn", { label: "有効期限", nullText: "なし", value: date }],
   ["asOf", { label: "基準日", value: date }],
-  ["expiredUnits", { label: "失効日数", value: { kind: "days" } }],
+  ["expiredUnits", { label: "失効日数", value: { kind: "leaveUnits" } }],
   ["leaveTypeId", { label: "休暇種別", nullText: "指定なし", value: { kind: "leaveType" } }],
   ["status", { label: "状態", value: { kind: "enum", labels: statusLabels } }],
   ["fromStatus", { label: "変更前の状態", value: { kind: "enum", labels: statusLabels } }],
@@ -609,7 +611,7 @@ const fieldDefinitions: ReadonlyArray<readonly [string, FieldDefinition]> = [
   ["rowCount", { label: "行数", value: { kind: "count", unit: "行" } }],
   ["columnCount", { label: "列数", value: { kind: "count", unit: "列" } }],
   ["byteCount", { label: "ファイルサイズ", value: { kind: "bytes" } }],
-  ["totalUnits", { label: "合計日数", value: { kind: "days" } }],
+  ["totalUnits", { label: "合計日数", value: { kind: "leaveUnits" } }],
   ["count", { label: "件数", value: { kind: "count", unit: "件" } }],
   ["added", { label: "追加した件数", value: { kind: "count", unit: "件" } }],
   ["updated", { label: "更新した件数", value: { kind: "count", unit: "件" } }],
@@ -747,8 +749,6 @@ function formatValue(
         : undefined;
     case "datetime":
       return typeof value === "string" ? [formatDateTime(value, context.timezone)] : undefined;
-    case "days":
-      return typeof value === "number" ? [`${value}日`] : undefined;
     case "department":
       return typeof value === "string" ? [departmentName(value, context.references)] : undefined;
     case "duration":
@@ -769,6 +769,8 @@ function formatValue(
       return [];
     case "leaveType":
       return typeof value === "string" ? [leaveTypeName(value, context.references)] : undefined;
+    case "leaveUnits":
+      return typeof value === "number" ? [formatLeaveUnits(value)] : undefined;
     case "month":
       return typeof value === "string" ? [formatYearMonth(value)] : undefined;
     case "payrollProfile":

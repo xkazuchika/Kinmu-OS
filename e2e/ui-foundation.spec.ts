@@ -1042,6 +1042,13 @@ test("HR configures leave and an employee completes the mobile request workflow"
   await balanceForm.locator("#balance-reason").fill("E2E年度付与");
   await balanceForm.getByRole("button", { name: "台帳へ記録" }).click();
   await expect(page.getByText("休暇を付与しました。")).toBeVisible();
+  const grantRow = page
+    .getByRole("table", { name: "休暇台帳" })
+    .getByRole("row")
+    .filter({ hasText: "E2E年度付与" });
+  await expect(grantRow.getByRole("cell", { exact: true, name: "付与" })).toBeVisible();
+  await expect(grantRow).toContainText("+4（2日）");
+  await expect(grantRow).not.toContainText("grant");
   await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v04-leave-manage-desktop.png" });
 
   await login(page, employee.email, employee.password);
@@ -2177,6 +2184,24 @@ test("audit log reads in business terms and can be narrowed by name", async ({ p
     await expect(rows.nth(index).locator('td[data-label="操作"]')).toHaveText("ログイン");
     await expect(rows.nth(index).locator('td[data-label="操作者"]')).toHaveText("管理 太郎");
   }
+
+  // Leave is recorded in half-day units and reads as days: the grant of 4 units is 2 days.
+  await form.locator("#audit-action").selectOption({ label: "休暇残高の変更" });
+  await form.locator("#audit-actor").selectOption({ label: "すべて" });
+  await Promise.all([
+    page.waitForResponse((response) => response.url().includes("/api/audit?")),
+    form.getByRole("button", { name: "検索" }).click(),
+  ]);
+  const leaveRow = rows.filter({ hasText: "E2E年度付与" }).first();
+  await leaveRow.getByText("詳細を表示").click();
+  const leaveDays = leaveRow.locator(".audit-detail__list > *").filter({ hasText: "日数" });
+  await expect(leaveDays).toBeVisible();
+  await expect(leaveDays).toHaveText("日数2日");
+  await page.setViewportSize({ height: 900, width: 320 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.setViewportSize({ height: 900, width: 1440 });
 
   // Approval records name the target employee and lead to the approval detail.
   await form.locator("#audit-action").selectOption({ label: "承認申請の提出" });
