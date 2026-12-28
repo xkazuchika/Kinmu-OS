@@ -72,6 +72,7 @@ export function AttendanceTable({
           <th className="ledger-number">実労働</th>
           <th className="ledger-number">所定</th>
           <th className="ledger-number">残業</th>
+          <th className="ledger-number">深夜</th>
           <th>残業申請</th>
           <th>実績差異</th>
           <th>確認</th>
@@ -109,6 +110,9 @@ export function AttendanceTable({
             </td>
             <td className="ledger-number" data-label="残業">
               <LedgerTime value={day.overtimeMinutes} />
+            </td>
+            <td className="ledger-number" data-label="深夜">
+              <LedgerTime value={day.lateNightMinutes} />
             </td>
             <td data-label="残業申請">
               {day.overtimeApplicationIds.length ? (

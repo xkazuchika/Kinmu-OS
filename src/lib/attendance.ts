@@ -1,7 +1,10 @@
 import { and, asc, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 
 import type { SessionActor } from "@/lib/authorization";
-import { projectOperationalAttendanceMonth } from "@/lib/attendance-operations";
+import {
+  projectOperationalAttendanceMonth,
+  totalLateNightMinutes,
+} from "@/lib/attendance-operations";
 import type { AttendanceOperationStatus } from "@/lib/attendance-operations";
 import type { AppDatabase } from "@/lib/db/client";
 import {
@@ -20,7 +23,13 @@ import {
 } from "@/lib/db/schema";
 import { assertEmployedOn } from "@/lib/employees";
 import { employedOn } from "@/lib/employment";
-import { calculateDailyMinutes, monthDateRange, workDateFor, type WorkDate } from "@/lib/time";
+import {
+  calculateDailyMinutes,
+  monthDateRange,
+  shiftIntervals,
+  workDateFor,
+  type WorkDate,
+} from "@/lib/time";
 import { findEffectiveWorkRule } from "@/lib/db/work-rules";
 import { resolveWorkSchedule } from "@/lib/work-calendar";
 import {
@@ -145,19 +154,8 @@ export async function recomputeAttendanceDay(
     return { state, status: "open" as const };
   }
 
-  const breaks: Array<{ endedAt: Date; startedAt: Date }> = [];
-  let breakStart: Date | undefined;
-  for (const event of events) {
-    if (event.type === "break_start") breakStart = event.occurredAt;
-    if (event.type === "break_end" && breakStart) {
-      breaks.push({ endedAt: event.occurredAt, startedAt: breakStart });
-      breakStart = undefined;
-    }
-  }
   const minutes = calculateDailyMinutes({
-    breaks,
-    clockInAt: events.find((event) => event.type === "clock_in")?.occurredAt,
-    clockOutAt: events.find((event) => event.type === "clock_out")?.occurredAt,
+    ...shiftIntervals(events),
     scheduledMinutes: day.scheduledMinutes,
   });
   await db
@@ -175,6 +173,23 @@ function monthRange(month: string) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
     throw new AttendanceError("対象月が正しくありません。");
   return monthDateRange(month);
+}
+
+function monthTotals(
+  days: ReadonlyArray<{
+    overtimeMinutes: number | null;
+    scheduledMinutes: number;
+    workedMinutes: number | null;
+  }>,
+) {
+  return days.reduce<{ overtimeMinutes: number; scheduledMinutes: number; workedMinutes: number }>(
+    (total, day) => ({
+      overtimeMinutes: total.overtimeMinutes + (day.overtimeMinutes ?? 0),
+      scheduledMinutes: total.scheduledMinutes + day.scheduledMinutes,
+      workedMinutes: total.workedMinutes + (day.workedMinutes ?? 0),
+    }),
+    { overtimeMinutes: 0, scheduledMinutes: 0, workedMinutes: 0 },
+  );
 }
 
 export async function getMonthlyAttendance(db: AppDatabase, actor: SessionActor, month: string) {
@@ -206,6 +221,7 @@ export async function getMonthlyAttendance(db: AppDatabase, actor: SessionActor,
             : ("workday" as const),
         calendarLabel: row.calendarLabel ?? "締め時の勤務予定",
         calendarSource: row.calendarSource ?? "closed_snapshot",
+        lateNightMinutes: row.lateNightMinutes,
         leaveScheduledMinutes: row.leaveScheduledMinutes,
         leaveTypeCode: row.leaveTypeCode,
         leaveTypeName: row.leaveTypeName,
@@ -230,14 +246,11 @@ export async function getMonthlyAttendance(db: AppDatabase, actor: SessionActor,
       closure: closed.state,
       days,
       timezone: employee.timezone,
-      totals: days.reduce(
-        (total, day) => ({
-          overtimeMinutes: total.overtimeMinutes + (day.overtimeMinutes ?? 0),
-          scheduledMinutes: total.scheduledMinutes + day.scheduledMinutes,
-          workedMinutes: total.workedMinutes + (day.workedMinutes ?? 0),
-        }),
-        { overtimeMinutes: 0, scheduledMinutes: 0, workedMinutes: 0 },
-      ),
+      totals: {
+        ...monthTotals(days),
+        lateNightMinutes:
+          closed.revision.lateNightMinutes === null ? null : totalLateNightMinutes(days),
+      },
     };
   }
   const range = monthRange(month);
@@ -352,14 +365,7 @@ export async function getMonthlyAttendance(db: AppDatabase, actor: SessionActor,
     closure: await getAttendanceMonthStatus(db, actor.organizationId, month),
     days,
     timezone: employee.timezone,
-    totals: days.reduce(
-      (total, day) => ({
-        overtimeMinutes: total.overtimeMinutes + (day.overtimeMinutes ?? 0),
-        scheduledMinutes: total.scheduledMinutes + day.scheduledMinutes,
-        workedMinutes: total.workedMinutes + (day.workedMinutes ?? 0),
-      }),
-      { overtimeMinutes: 0, scheduledMinutes: 0, workedMinutes: 0 },
-    ),
+    totals: { ...monthTotals(days), lateNightMinutes: totalLateNightMinutes(days) },
   };
 }
 
@@ -449,6 +455,7 @@ export async function listManagedAttendance(
             : ("workday" as const),
         calendarLabel: row.calendarLabel ?? "締め時の勤務予定",
         calendarSource: row.calendarSource ?? "closed_snapshot",
+        lateNightMinutes: row.lateNightMinutes,
         leaveScheduledMinutes: row.leaveScheduledMinutes,
         leaveTypeCode: row.leaveTypeCode,
         leaveTypeName: row.leaveTypeName,

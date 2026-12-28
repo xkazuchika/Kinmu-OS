@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DEFAULT_PAYROLL_EXPORT_PROFILE_CONFIG,
   parsePayrollExportProfileConfig,
   payrollExportFieldCatalog,
   payrollExportProfileConfigSchema,
@@ -47,6 +48,14 @@ describe("payroll export profile config", () => {
       availability: "v05_or_later",
       nullable: true,
     });
+    expect(catalog.find((field) => field.key === "late_night_minutes")).toMatchObject({
+      compatibleTransforms: expect.arrayContaining(["minutes", "hhmm", "decimal_hours"]),
+      description: expect.stringContaining("残業時間と重なる分を含む"),
+      label: "深夜時間",
+    });
+    expect(
+      DEFAULT_PAYROLL_EXPORT_PROFILE_CONFIG.columns.map((column) => column.source.field),
+    ).not.toContain("late_night_minutes");
   });
 
   it("accepts allowlisted sources and transformations", () => {

@@ -40,7 +40,7 @@ export default async function MyAttendancePage({
         status={attendance.closure.status === "closed" ? "締め済み" : "編集中"}
         title="勤務実績"
       >
-        月ごとの打刻、実労働、所定、残業を確認し、誤りがある日は修正を申請します。
+        月ごとの打刻、実労働、所定、残業、深夜を確認し、誤りがある日は修正を申請します。
       </PageHeader>
       <SubjectContext
         items={[
@@ -87,10 +87,17 @@ export default async function MyAttendancePage({
           <dt>残業</dt>
           <dd>{formatPaddedDuration(attendance.totals.overtimeMinutes)}</dd>
         </div>
+        <div>
+          <dt>深夜</dt>
+          <dd>{formatPaddedDuration(attendance.totals.lateNightMinutes)}</dd>
+        </div>
       </dl>
       <p className="report-note">
-        実労働・残業には休暇の対応所定時間を加算していません。この表示は法令適合を自動判定するものではありません。
+        深夜は22時から翌5時までの実労働で、残業と重なる時間も含みます。実労働・残業には休暇の対応所定時間を加算していません。この表示は法令適合を自動判定するものではありません。
       </p>
+      {attendance.closure.status === "closed" && attendance.totals.lateNightMinutes === null ? (
+        <p className="report-note">この月の締めには深夜時間の記録がありません。</p>
+      ) : null}
       {attendance.days.length === 0 ? (
         <section className="home-section" aria-labelledby="daily-records-heading">
           <h2 id="daily-records-heading">

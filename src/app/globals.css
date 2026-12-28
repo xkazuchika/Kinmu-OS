@@ -2108,12 +2108,19 @@ a:hover {
 }
 
 .attendance-day-list dl {
-  gap: var(--space-4);
+  display: grid;
+  gap: var(--space-3) var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr));
 }
 
 .attendance-day-list dl div {
   display: grid;
   gap: var(--space-1);
+}
+
+/* The difference from the overtime request is a sentence, not a duration. */
+.attendance-day-list dl div:nth-child(5) {
+  grid-column: 1 / -1;
 }
 
 .attendance-day-list dt {
@@ -2128,7 +2135,7 @@ a:hover {
 .work-summary--prominent {
   border-block: 1px solid var(--color-border);
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
 }
 
 .work-summary--prominent div {
@@ -3932,6 +3939,7 @@ a:hover {
 
   .attendance-day-list dl {
     gap: var(--space-2);
+    grid-template-columns: 1fr;
   }
 
   .attendance-day-list dl div {

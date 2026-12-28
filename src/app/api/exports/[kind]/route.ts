@@ -121,6 +121,7 @@ export async function GET(request: Request, context: { params: Promise<{ kind: s
           "締め日時",
           "締めリビジョン",
           "注意事項",
+          "深夜分",
         ],
         ...rows.map((row) => [
           row.workDate,
@@ -150,6 +151,7 @@ export async function GET(request: Request, context: { params: Promise<{ kind: s
           closed?.revision.closedAt.toISOString() ?? "",
           closed?.revision.revision ?? "",
           "業務確認用であり、36協定・法定休日労働・割増賃金等の法令適合を自動判定しません。",
+          row.lateNightMinutes ?? "",
         ]),
       ]);
       parameters = {

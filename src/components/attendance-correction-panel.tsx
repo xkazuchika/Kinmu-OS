@@ -47,6 +47,7 @@ export type CorrectionDay = {
   events: EventEntry[];
   id: string;
   isCorrected: boolean;
+  lateNightMinutes: number | null;
   leaveScheduledMinutes?: number | null;
   leaveTypeName?: string | null;
   leaveUnits?: number | null;
@@ -304,6 +305,10 @@ export function AttendanceCorrectionPanel({
                 <div>
                   <dt>残業</dt>
                   <dd>{formatPaddedDuration(day.overtimeMinutes)}</dd>
+                </div>
+                <div>
+                  <dt>深夜</dt>
+                  <dd>{formatPaddedDuration(day.lateNightMinutes)}</dd>
                 </div>
                 {day.overtimeReconciliationStatus ? (
                   <div>

@@ -18,7 +18,11 @@ import {
 import { formatWorkDate } from "@/lib/date-format";
 import { currentWorkDate } from "@/lib/time";
 import { readJson } from "@/lib/read-json";
-import { formatLeaveUnits, leaveTransactionKindLabels } from "@/lib/display-labels";
+import {
+  formatLeaveUnits,
+  leaveTransactionKindLabels,
+  leaveTransactionReason,
+} from "@/lib/display-labels";
 
 type LeaveType = {
   active: boolean;
@@ -541,7 +545,7 @@ export default function LeaveManagementPage() {
                     {row.units > 0 ? "+" : ""}
                     {row.units}（{formatLeaveUnits(Math.abs(row.units))}）
                   </td>
-                  <td>{row.reason}</td>
+                  <td>{leaveTransactionReason(row)}</td>
                 </tr>
               ))}
             </tbody>

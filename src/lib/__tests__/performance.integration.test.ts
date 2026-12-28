@@ -13,6 +13,7 @@ import { createSession, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { closeDatabase, createDatabaseClient } from "@/lib/db/client";
 import {
   attendanceDays,
+  attendanceEvents,
   dailyAttendanceSummaries,
   departments,
   employeeDepartments,
@@ -140,6 +141,28 @@ describeDatabase("100 employee performance smoke", () => {
         workedMinutes: 480 + (index % 5),
       })),
     );
+    // Every fifth employee works nights: 22:00 to 7:00 in Tokyo with a break from 2:00 to 3:00.
+    const punches = dayRows.flatMap((day, index) => {
+      const night = Math.floor(index / 31) % 5 === 0;
+      const start = Date.parse(`${day.workDate}T${night ? "13" : "00"}:00:00.000Z`);
+      return (
+        [
+          ["clock_in", 0],
+          ["break_start", 4],
+          ["break_end", 5],
+          ["clock_out", 9],
+        ] as const
+      ).map(([type, hours]) => ({
+        attendanceDayId: day.id,
+        employeeId: day.employeeId,
+        occurredAt: new Date(start + hours * 3_600_000),
+        organizationId: organization.id,
+        type,
+      }));
+    });
+    for (let offset = 0; offset < punches.length; offset += 5_000) {
+      await client.db.insert(attendanceEvents).values(punches.slice(offset, offset + 5_000));
+    }
     const [policy] = await client.db
       .insert(overtimeRequestPolicies)
       .values({
@@ -347,6 +370,8 @@ describeDatabase("100 employee performance smoke", () => {
     expect(attendance).toHaveLength(3_100);
     expect(closedAttendance).toHaveLength(3_100);
     expect(dashboard.activeEmployees).toBe(100);
+    // 20 employees, 31 nights, 6 hours each.
+    expect(dashboard.lateNightMinutes).toBe(20 * 31 * 360);
     expect(dashboard.overtime).toHaveLength(100);
     expect(notificationInbox).toMatchObject({ unreadCount: 500 });
     expect(notificationInbox.items).toHaveLength(30);

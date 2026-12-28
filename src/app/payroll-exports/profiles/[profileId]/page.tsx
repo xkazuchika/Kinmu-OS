@@ -347,6 +347,7 @@ export default function PayrollProfileEditorPage() {
                       </SelectField>
                       {column.source.kind === "field" ? (
                         <SelectField
+                          description={selectedField?.description}
                           id={`column-field-${index}`}
                           label="参照項目"
                           onChange={(event) =>

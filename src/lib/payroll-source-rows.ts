@@ -23,6 +23,8 @@ const V05_FIELDS = [
   "overtime_reconciliation_status",
 ] as const;
 
+const V13_FIELDS = ["late_night_minutes"] as const;
+
 function nullableSum(values: Array<number | null>) {
   const available = values.filter((value): value is number => value !== null);
   return available.length ? available.reduce((sum, value) => sum + value, 0) : null;
@@ -97,6 +99,7 @@ export async function buildPayrollSourceRows(
     const unavailableFields = [
       ...(!hasV04Snapshot ? V04_FIELDS : []),
       ...(!hasV05Snapshot ? V05_FIELDS : []),
+      ...(revision.lateNightMinutes === null ? V13_FIELDS : []),
     ];
     return {
       employeeId,
@@ -120,6 +123,10 @@ export async function buildPayrollSourceRows(
               ),
             )
           : null,
+        late_night_minutes:
+          revision.lateNightMinutes === null
+            ? null
+            : (nullableSum(employeeDays.map((day) => day.lateNightMinutes)) ?? 0),
         leave_scheduled_minutes: hasV04Snapshot
           ? (nullableSum(employeeDays.map((day) => day.leaveScheduledMinutes)) ?? 0)
           : null,

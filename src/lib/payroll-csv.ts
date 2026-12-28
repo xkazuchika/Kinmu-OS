@@ -60,18 +60,23 @@ function sourceValue(column: PayrollExportColumn, row: PayrollSourceRow) {
   return row.values[column.source.field];
 }
 
+/** Numeric fields are sums over days, so no value means no such day: that is 0, not an error. */
+function numericValue(value: unknown) {
+  return integerValue(value === null ? 0 : value);
+}
+
 function transformValue(column: PayrollExportColumn, value: unknown) {
   switch (column.transform.kind) {
     case "text":
       return value === null || value === undefined ? "" : String(value);
     case "integer":
     case "minutes":
-      return String(integerValue(value));
+      return String(numericValue(value));
     case "hhmm":
-      return minutesToHhmm(integerValue(value));
+      return minutesToHhmm(numericValue(value));
     case "decimal_hours":
       return minutesToDecimalHours(
-        integerValue(value),
+        numericValue(value),
         column.transform.decimalPlaces!,
         column.transform.rounding!,
       );

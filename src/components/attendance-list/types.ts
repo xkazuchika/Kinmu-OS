@@ -9,6 +9,7 @@ export type Attendance = {
   departmentName: string;
   displayName: string;
   employeeId: string;
+  lateNightMinutes: number | null;
   leaveScheduledMinutes: number | null;
   leaveTypeName: string | null;
   leaveUnits: number | null;
@@ -65,6 +66,7 @@ export type Closing = {
     closedAt: string | null;
     closedBy: string | null;
     currentRevision: number | null;
+    lateNightMinutes: number | null;
     status: "closed" | "open";
     version: number;
   };

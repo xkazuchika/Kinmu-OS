@@ -17,6 +17,16 @@ export const leaveTransactionKindLabels: Record<string, string> = {
   reversal: "戻し",
 };
 
+/**
+ * Why a leave balance moved. Approving and cancelling a request store a reason that names the
+ * request by its identifier; only those two operations write these kinds, so the kind is enough.
+ */
+export function leaveTransactionReason(transaction: { kind: string; reason: string }): string {
+  if (transaction.kind === "consumption") return "休暇申請の承認";
+  if (transaction.kind === "reversal") return "承認済み休暇の取消";
+  return transaction.reason;
+}
+
 export const approvalRequestTypeLabels: Record<ApprovalRequestType, string> = {
   attendance_correction: "勤怠修正",
   holiday_work: "休日出勤",

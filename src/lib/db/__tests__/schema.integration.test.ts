@@ -726,6 +726,7 @@ describeDatabase("database organization boundaries", () => {
       workedMinutes: 540,
     });
     expect(monthly.totals).toEqual({
+      lateNightMinutes: 0,
       overtimeMinutes: 60,
       scheduledMinutes: 480,
       workedMinutes: 540,

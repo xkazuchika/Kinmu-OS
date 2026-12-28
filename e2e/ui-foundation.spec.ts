@@ -829,6 +829,19 @@ test("HR publishes a payroll profile, validates, generates, and preserves old ru
 
   await page.goto(`/payroll-exports/profiles/${createdProfile.profile.id}`);
   await expect(page.getByRole("heading", { level: 1, name: `E2E給与CSV-${runId}` })).toBeVisible();
+  await page.setViewportSize({ height: 720, width: 320 });
+  await page.getByRole("button", { name: "列を追加" }).click();
+  const lateNightColumn = page.locator(".payroll-column-card").last();
+  await lateNightColumn.getByLabel("列名").fill("深夜時間（時間）");
+  await lateNightColumn.getByLabel("値の種類").selectOption({ label: "勤怠・従業員項目" });
+  await lateNightColumn.getByLabel("参照項目").selectOption({ label: "深夜時間" });
+  await expect(lateNightColumn).toContainText("残業時間と重なる分を含む");
+  await lateNightColumn.getByLabel("変換").selectOption({ label: "小数時間" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await lateNightColumn.screenshot({ path: "/tmp/kinmu-v013-payroll-column-320.png" });
+  await page.setViewportSize({ height: 900, width: 1440 });
   await page.getByRole("button", { name: "ドラフトを保存・検査" }).click();
   await expect(page.getByText("設定を検査し、ドラフトを保存しました。")).toBeVisible();
   await page.getByRole("button", { name: "公開前の確認" }).click();
@@ -1296,7 +1309,15 @@ test("employee overtime request, HR review, notification, and difference work at
   const pendingOvertimeSummary = page
     .locator(".dashboard-summary > div")
     .filter({ hasText: "審査待ち残業" });
-  await expect(pendingOvertimeSummary).toHaveAttribute("data-state", "attention");
+  // The home counts this month's requests, and near the end of a month the request is for the next.
+  const thisMonth = organizationDate().slice(0, 7);
+  await expect(pendingOvertimeSummary).toHaveAttribute(
+    "data-state",
+    workDate.startsWith(thisMonth) ? "attention" : "quiet",
+  );
+  await expect(
+    page.locator(".dashboard-summary > div").filter({ hasText: "今月の深夜" }).locator("dd"),
+  ).toHaveText(/^(\d+時間(\d+分)?|\d+分)$/);
   await expect(page.getByRole("heading", { level: 2, name: "審査待ち" })).toBeVisible();
   const summaryStates = await page.locator(".dashboard-summary > div").evaluateAll((items) =>
     items.map((item) => ({
@@ -2639,6 +2660,15 @@ test("HR takes an approved leave back and requests the remaining day for the emp
   expect(await fitsViewport(page)).toBe(true);
   await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v012-cancelled-leave-320.png" });
 
+  const identifier = /[0-9a-f]{8}-[0-9a-f]{4}-/i;
+  await page.goto("/leave/manage");
+  const ledger = page.getByRole("table", { name: "休暇台帳" });
+  await expect(ledger).toContainText("休暇申請の承認");
+  await expect(ledger).toContainText("承認済み休暇の取消");
+  await expect(ledger).toContainText("取消の検証");
+  expect(await ledger.innerText()).not.toMatch(identifier);
+  expect(await fitsViewport(page)).toBe(true);
+
   await page.goto(`/approvals/proxy?employeeId=${employeeId}&date=${second}&kind=leave`);
   await expect(page.getByRole("combobox", { name: "対象従業員" })).toHaveValue(employeeId);
   await page.getByLabel("代理作成理由").fill("二日目だけ休むと連絡を受けたため");
@@ -2652,7 +2682,12 @@ test("HR takes an approved leave back and requests the remaining day for the emp
   await expect(
     page.getByText(/承認後の取消: 一日目は出社することになったため（労務 管理子/),
   ).toBeVisible();
-  await expect(page.getByRole("table", { name: "自分の休暇台帳" })).toContainText("戻し");
+  const ownLedger = page.getByRole("table", { name: "自分の休暇台帳" });
+  await expect(ownLedger).toContainText("戻し");
+  await expect(ownLedger).toContainText("休暇申請の承認");
+  await expect(ownLedger).toContainText("承認済み休暇の取消");
+  await expect(ownLedger).toContainText("取消の検証");
+  expect(await ownLedger.innerText()).not.toMatch(identifier);
   expect(await fitsViewport(page)).toBe(true);
   await page.goto("/notifications");
   await page.getByText("承認済みの休暇申請が取り消されました").first().click();
@@ -2771,6 +2806,49 @@ test("a night shift is corrected after midnight, and HR adds its break on reques
     /出勤22:00休憩開始翌1:00休憩終了翌2:00退勤翌6:00/,
   );
   await expect(day).toContainText("7時間00分");
+  // 22:00 to 5:00 without the hour of break; part of the 7 hours worked.
+  await expect(day.locator("dl")).toContainText("深夜6時間00分");
+  await expect(page.locator(".work-summary--prominent")).toContainText("深夜6時間00分");
+  await expect(page.getByText("この月の締めには深夜時間の記録がありません。")).toHaveCount(0);
   expect(await fitsViewport(page)).toBe(true);
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v013-late-night-320.png" });
+  await page.setViewportSize({ height: 900, width: 1440 });
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v013-late-night-desktop.png" });
+
+  await login(page, hrAdmin.email, hrAdmin.password);
+  await page.goto(`/attendance?month=2026-09&employeeId=${employeeId}&date=${workDate}`);
+  const row = page.getByRole("table", { name: "勤怠一覧" }).getByRole("row").nth(1);
+  await expect(page.getByRole("columnheader", { exact: true, name: "深夜" })).toBeVisible();
+  await expect(row.locator('td[data-label="深夜"]')).toHaveText("6:00");
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v013-attendance-desktop.png" });
+  await page.setViewportSize({ height: 720, width: 320 });
+  await expect(row.locator('td[data-label="深夜"]')).toBeVisible();
+  expect(await fitsViewport(page)).toBe(true);
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v013-attendance-320.png" });
+
+  // A month closed before v0.13.0 has no late-night record, which is not the same as 0.
+  await page.route("**/api/attendance?**", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { attendance: Array<Record<string, unknown>> };
+    for (const item of body.attendance) item.lateNightMinutes = null;
+    await route.fulfill({ json: body, response });
+  });
+  await page.route("**/api/attendance/closing?**", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { closing: { period: Record<string, unknown> } };
+    Object.assign(body.closing.period, {
+      closedAt: "2026-10-01T00:00:00.000Z",
+      closedBy: "労務 管理子",
+      currentRevision: 1,
+      lateNightMinutes: null,
+      status: "closed",
+    });
+    await route.fulfill({ json: body, response });
+  });
+  await page.reload();
+  await expect(page.getByText(/この月の締めには深夜時間の記録がありません。/)).toBeVisible();
+  await expect(row.locator('td[data-label="深夜"]')).toHaveText("—");
+  expect(await fitsViewport(page)).toBe(true);
+  await page.unrouteAll({ behavior: "wait" });
   expect(problems).toEqual([]);
 });

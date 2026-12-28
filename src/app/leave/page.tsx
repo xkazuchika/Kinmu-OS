@@ -27,6 +27,7 @@ import { formatDate, formatDateTime, formatWorkDate } from "@/lib/date-format";
 import {
   formatLeaveUnits,
   leaveTransactionKindLabels,
+  leaveTransactionReason,
   ownRequestStatusLabels,
 } from "@/lib/display-labels";
 import { currentWorkDate } from "@/lib/time";
@@ -499,7 +500,7 @@ export default function MyLeavePage() {
                       {transaction.units > 0 ? "+" : ""}
                       {formatLeaveUnits(transaction.units)}
                     </td>
-                    <td data-label="理由">{transaction.reason}</td>
+                    <td data-label="理由">{leaveTransactionReason(transaction)}</td>
                   </tr>
                 ))}
               </tbody>

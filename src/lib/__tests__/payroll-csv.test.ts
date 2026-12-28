@@ -150,6 +150,32 @@ describe("payroll CSV generation", () => {
     expect(result.bytes.toString("utf8")).toContain("\r\n,\r\n");
   });
 
+  it("writes 0 for a total without any such day and keeps text blank", () => {
+    const totals = config();
+    const field = { kind: "field", field: "worked_minutes" } as const;
+    totals.columns = [
+      { kind: "integer" as const },
+      { kind: "minutes" as const },
+      { kind: "hhmm" as const },
+      { kind: "decimal_hours" as const, decimalPlaces: 2, rounding: "half_up" as const },
+      { kind: "text" as const },
+    ].map((transform) => ({
+      id: transform.kind,
+      header: transform.kind,
+      source: field,
+      transform,
+      required: transform.kind !== "text",
+      formulaPolicy: "reject" as const,
+    }));
+    const row = { employeeId: "on-leave", externalEmployeeCode: "L002" };
+    const result = generatePayrollCsv(totals, [{ ...row, values: { worked_minutes: null } }]);
+
+    expect(result.issues).toEqual([]);
+    expect(result.bytes.toString("utf8")).toContain("\r\n0,0,0:00,0.00,\r\n");
+    // A field that was never supplied is a defect, not a total without days.
+    expect(generatePayrollCsv(totals, [{ ...row, values: {} }]).issues).toHaveLength(4);
+  });
+
   it("keeps external codes and fixed cell values out of validation issues", () => {
     const privateConfig = config();
     privateConfig.columns = [

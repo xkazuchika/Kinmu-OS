@@ -5,7 +5,11 @@ import { addDays, monthDateRange, organizationLocalDateTimeToInstant } from "@/l
 import { unfinishedDayCondition } from "@/lib/attendance-closing";
 import { notLeftCondition } from "@/lib/employment";
 import { organizationToday } from "@/lib/organization-time";
-import { projectOperationalAttendanceMonth } from "@/lib/attendance-operations";
+import {
+  countLeaveDays,
+  projectOperationalAttendanceMonth,
+  totalLateNightMinutes,
+} from "@/lib/attendance-operations";
 import { countOpenAttendanceCorrections } from "@/lib/attendance-corrections";
 import {
   attendanceDays,
@@ -89,10 +93,8 @@ export async function managementDashboard(db: AppDatabase, organizationId: strin
     activeEmployees: headcount.value,
     absences: projected.filter((day) => day.operationalStatus === "absence").length,
     conflictingDays: projected.filter((day) => day.operationalStatus === "conflict").length,
-    leaveDays: projected.filter(
-      (day) =>
-        day.operationalStatus === "leave_full" || day.operationalStatus === "leave_half_worked",
-    ).length,
+    lateNightMinutes: totalLateNightMinutes(projected),
+    leaveDays: countLeaveDays(projected),
     openDays: openDays.value,
     overtime,
     pendingCorrections,

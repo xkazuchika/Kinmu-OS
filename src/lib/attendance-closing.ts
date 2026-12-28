@@ -1,7 +1,11 @@
 import { and, asc, count, eq, exists, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 
 import { recordAudit } from "@/lib/audit";
-import { projectOperationalAttendanceMonth } from "@/lib/attendance-operations";
+import {
+  countLeaveDays,
+  projectOperationalAttendanceMonth,
+  totalLateNightMinutes,
+} from "@/lib/attendance-operations";
 import type { SessionActor } from "@/lib/authorization";
 import { requirePermission } from "@/lib/authorization";
 import type { AppDatabase } from "@/lib/db/client";
@@ -81,6 +85,8 @@ export async function getAttendanceMonthStatus(
       closedAt: attendanceMonthRevisions.closedAt,
       closedBy: users.displayName,
       currentRevision: attendanceMonthPeriods.currentRevision,
+      /** Null for an open month and for one closed before late-night hours were recorded. */
+      lateNightMinutes: attendanceMonthRevisions.lateNightMinutes,
       periodId: attendanceMonthPeriods.id,
       status: attendanceMonthPeriods.status,
       version: attendanceMonthPeriods.version,
@@ -107,6 +113,7 @@ export async function getAttendanceMonthStatus(
       closedAt: null,
       closedBy: null,
       currentRevision: null,
+      lateNightMinutes: null,
       periodId: null,
       status: "open" as const,
       version: 0,
@@ -259,10 +266,8 @@ export async function inspectAttendanceMonth(
         absenceDays: projected.filter((day) => day.operationalStatus === "absence").length,
         dayCount: projected.length,
         employeeCount: new Set(projected.map((day) => day.employeeId)).size,
-        leaveDays: projected.filter(
-          (day) =>
-            day.operationalStatus === "leave_full" || day.operationalStatus === "leave_half_worked",
-        ).length,
+        lateNightMinutes: totalLateNightMinutes(projected),
+        leaveDays: countLeaveDays(projected),
         overtimeMinutes: projected.reduce((sum, day) => sum + (day.overtimeMinutes ?? 0), 0),
         overtimeReconciliations: {
           exceededRequest: projected.filter(
@@ -286,6 +291,7 @@ export async function inspectAttendanceMonth(
     : {
         ...legacySummary,
         absenceDays: 0,
+        lateNightMinutes: totalLateNightMinutes(projected),
         leaveDays: 0,
         overtimeReconciliations: {
           exceededRequest: 0,
@@ -375,6 +381,7 @@ async function snapshotRows(
       employeeId: day.employeeId,
       employeeNumber: day.employeeNumber,
       isCorrected: day.attendanceDayId ? corrected.has(day.attendanceDayId) : false,
+      lateNightMinutes: day.lateNightMinutes,
       leaveScheduledMinutes: day.leaveScheduledMinutes,
       leaveTypeCode: day.leaveTypeCode,
       leaveTypeName: day.leaveTypeName,
@@ -446,6 +453,7 @@ export async function closeAttendanceMonth(
         closedByUserId: actor.userId,
         dayCount: inspection.summary.dayCount,
         employeeCount: inspection.summary.employeeCount,
+        lateNightMinutes: inspection.summary.lateNightMinutes,
         organizationId: actor.organizationId,
         overtimeMinutes: inspection.summary.overtimeMinutes,
         periodId: period.id,

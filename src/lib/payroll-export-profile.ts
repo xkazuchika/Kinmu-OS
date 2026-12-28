@@ -100,7 +100,7 @@ export type PayrollExportField = {
   description: string;
   valueType: PayrollFieldValueType;
   nullable: boolean;
-  availability: "all_revisions" | "v04_or_later" | "v05_or_later";
+  availability: "all_revisions" | "v04_or_later" | "v05_or_later" | "v13_or_later";
 };
 
 export const PAYROLL_EXPORT_FIELDS = [
@@ -199,6 +199,14 @@ export const PAYROLL_EXPORT_FIELDS = [
     valueType: "minutes",
     nullable: true,
     availability: "all_revisions",
+  },
+  {
+    key: "late_night_minutes",
+    label: "深夜時間",
+    description: "22時から翌5時までの実働時間合計（分）。残業時間と重なる分を含む",
+    valueType: "minutes",
+    nullable: true,
+    availability: "v13_or_later",
   },
   {
     key: "holiday_work_minutes",

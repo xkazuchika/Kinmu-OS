@@ -157,11 +157,13 @@ describeDatabase("payroll source rows", () => {
     const legacyRow = rows.find((row) => row.externalEmployeeCode === "EXT-2");
     expect(currentRow).toMatchObject({
       externalEmployeeCode: "EXT-1",
-      unavailableFields: [],
+      // The revision was closed before late-night hours were recorded.
+      unavailableFields: ["late_night_minutes"],
       values: {
         absence_days: 1,
         attendance_revision: 1,
         break_minutes: 60,
+        late_night_minutes: null,
         leave_units: 0,
         overtime_actual_minutes: 60,
         overtime_minutes: 60,

@@ -27,7 +27,7 @@ export type PayrollProfileVersion = {
 };
 
 export type PayrollField = {
-  availability: "all_revisions" | "v04_or_later" | "v05_or_later";
+  availability: "all_revisions" | "v04_or_later" | "v05_or_later" | "v13_or_later";
   compatibleTransforms: string[];
   description: string;
   key: string;

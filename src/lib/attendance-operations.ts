@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt } from "drizzle-orm";
 
 import { attendanceMonthRange } from "@/lib/attendance-closing";
 import type { AppDatabase } from "@/lib/db/client";
@@ -17,7 +17,7 @@ import {
 } from "@/lib/db/schema";
 import { employmentPeriodsByEmployee, isEmployedOn } from "@/lib/employment";
 import { overtimeReconciliationsForMonth } from "@/lib/overtime-reconciliation";
-import { addDays } from "@/lib/time";
+import { addDays, calculateLateNightMinutes, shiftIntervals } from "@/lib/time";
 
 export type AttendanceOperationStatus =
   | "absence"
@@ -40,6 +40,8 @@ export type OperationalAttendanceDay = Readonly<{
   displayName: string;
   employeeId: string;
   employeeNumber: string;
+  /** Worked between 22:00 and 5:00; null until the shift is finished. */
+  lateNightMinutes: number | null;
   leaveScheduledMinutes: number | null;
   leaveTypeCode: string | null;
   leaveTypeName: string | null;
@@ -66,6 +68,25 @@ export type OperationalAttendanceDay = Readonly<{
   workRuleId: string | null;
   workRuleName: string | null;
 }>;
+
+/** Approved leave in days: a full day counts as 1 and a worked half day as 0.5. */
+export function countLeaveDays(
+  days: ReadonlyArray<Pick<OperationalAttendanceDay, "leaveUnits" | "operationalStatus">>,
+) {
+  const units = days
+    .filter(
+      (day) =>
+        day.operationalStatus === "leave_full" || day.operationalStatus === "leave_half_worked",
+    )
+    .reduce((sum, day) => sum + (day.leaveUnits ?? 0), 0);
+  return units / 2;
+}
+
+export function totalLateNightMinutes(
+  days: ReadonlyArray<Pick<OperationalAttendanceDay, "lateNightMinutes">>,
+) {
+  return days.reduce((sum, day) => sum + (day.lateNightMinutes ?? 0), 0);
+}
 
 function dateList(from: string, to: string) {
   const dates: string[] = [];
@@ -107,7 +128,7 @@ export async function projectOperationalAttendanceMonth(
     exceptions,
     rules,
     dayRows,
-    eventCounts,
+    eventRows,
     leaveRows,
     absences,
   ] = await Promise.all([
@@ -177,7 +198,8 @@ export async function projectOperationalAttendanceMonth(
     db
       .select({
         attendanceDayId: attendanceEvents.attendanceDayId,
-        value: sql<number>`count(*)::int`,
+        occurredAt: attendanceEvents.occurredAt,
+        type: attendanceEvents.type,
       })
       .from(attendanceEvents)
       .innerJoin(attendanceDays, eq(attendanceDays.id, attendanceEvents.attendanceDayId))
@@ -190,7 +212,7 @@ export async function projectOperationalAttendanceMonth(
           lt(attendanceDays.workDate, range.to),
         ),
       )
-      .groupBy(attendanceEvents.attendanceDayId),
+      .orderBy(asc(attendanceEvents.occurredAt)),
     db
       .select({
         employeeId: leaveRequests.employeeId,
@@ -225,6 +247,7 @@ export async function projectOperationalAttendanceMonth(
       ),
   ]);
   if (!organizationRows[0]) return [];
+  const { timezone } = organizationRows[0];
 
   const exceptionsByKey = new Map(
     exceptions.map((exception) => [
@@ -233,7 +256,12 @@ export async function projectOperationalAttendanceMonth(
     ]),
   );
   const dayByKey = new Map(dayRows.map((day) => [`${day.employeeId}:${day.workDate}`, day]));
-  const eventCountByDay = new Map(eventCounts.map((row) => [row.attendanceDayId, row.value]));
+  const eventsByDay = new Map<string, typeof eventRows>();
+  for (const event of eventRows) {
+    const events = eventsByDay.get(event.attendanceDayId);
+    if (events) events.push(event);
+    else eventsByDay.set(event.attendanceDayId, [event]);
+  }
   const leaveByKey = new Map(leaveRows.map((row) => [`${row.employeeId}:${row.workDate}`, row]));
   const absenceByKey = new Map(absences.map((row) => [`${row.employeeId}:${row.workDate}`, row]));
   const dates = dateList(range.from, range.to);
@@ -245,7 +273,8 @@ export async function projectOperationalAttendanceMonth(
       const attendance = dayByKey.get(`${employee.id}:${workDate}`);
       const leave = leaveByKey.get(`${employee.id}:${workDate}`);
       const absence = absenceByKey.get(`${employee.id}:${workDate}`);
-      const eventCount = attendance ? (eventCountByDay.get(attendance.id) ?? 0) : 0;
+      const events = attendance ? (eventsByDay.get(attendance.id) ?? []) : [];
+      const eventCount = events.length;
       const employed = isEmployedOn(employee, periodsByEmployee.get(employee.id) ?? [], workDate);
       // Punches are facts: a day that has some is never left out of the month.
       if (!employed && eventCount === 0 && (pattern || (!attendance && !leave && !absence))) {
@@ -319,6 +348,9 @@ export async function projectOperationalAttendanceMonth(
         displayName: employee.displayName,
         employeeId: employee.id,
         employeeNumber: employee.employeeNumber,
+        lateNightMinutes: completed
+          ? calculateLateNightMinutes({ ...shiftIntervals(events), timezone })
+          : null,
         leaveScheduledMinutes: leave?.scheduledMinutes ?? null,
         leaveTypeCode: leave?.leaveTypeCode ?? null,
         leaveTypeName: leave?.leaveTypeName ?? null,

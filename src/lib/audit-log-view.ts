@@ -563,6 +563,7 @@ const fieldDefinitions: ReadonlyArray<readonly [string, FieldDefinition]> = [
   ["workedMinutes", { label: "実労働時間", value: { kind: "duration" } }],
   ["scheduledMinutes", { label: "所定労働時間", value: { kind: "duration" } }],
   ["overtimeMinutes", { label: "残業時間", value: { kind: "duration" } }],
+  ["lateNightMinutes", { label: "深夜時間", value: { kind: "duration" } }],
   ["leaveDays", { label: "休暇日数", value: { kind: "count", unit: "日" } }],
   ["absenceDays", { label: "欠勤日数", value: { kind: "count", unit: "日" } }],
   ["overtimeReconciliations", { label: "残業申請との差異", value: { kind: "reconciliations" } }],

@@ -214,3 +214,125 @@ export function calculateDailyMinutes(input: {
     workedMinutes,
   };
 }
+
+type PunchEvent = Readonly<{ occurredAt: Date; type: string }>;
+
+/** A shift's start, end and paired breaks, read from its punches in time order. */
+export function shiftIntervals(events: ReadonlyArray<PunchEvent>) {
+  const breaks: Array<{ endedAt: Date; startedAt: Date }> = [];
+  let breakStart: Date | undefined;
+  for (const event of events) {
+    if (event.type === "break_start") breakStart = event.occurredAt;
+    if (event.type === "break_end" && breakStart) {
+      breaks.push({ endedAt: event.occurredAt, startedAt: breakStart });
+      breakStart = undefined;
+    }
+  }
+  return {
+    breaks,
+    clockInAt: events.find((event) => event.type === "clock_in")?.occurredAt,
+    clockOutAt: events.find((event) => event.type === "clock_out")?.occurredAt,
+  };
+}
+
+const LATE_NIGHT_START_HOUR = 22;
+const LATE_NIGHT_END_HOUR = 5;
+
+const wallClockFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const lateNightCache = new Map<string, Readonly<{ endedAt: Date; startedAt: Date }>>();
+
+/** How far the organization's wall clock is ahead of UTC at an instant, in milliseconds. */
+function wallClockOffset(timezone: OrganizationTimezone, epoch: number) {
+  let formatter = wallClockFormatterCache.get(timezone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      day: "numeric",
+      hour: "numeric",
+      hourCycle: "h23",
+      minute: "numeric",
+      month: "numeric",
+      second: "numeric",
+      timeZone: timezone,
+      year: "numeric",
+    });
+    wallClockFormatterCache.set(timezone, formatter);
+  }
+  const parts = new Map(
+    formatter.formatToParts(epoch).map((part) => [part.type, Number(part.value)]),
+  );
+  const wallClock = Date.UTC(
+    parts.get("year")!,
+    parts.get("month")! - 1,
+    parts.get("day"),
+    parts.get("hour"),
+    parts.get("minute"),
+    parts.get("second"),
+  );
+  return wallClock - Math.floor(epoch / 1_000) * 1_000;
+}
+
+/**
+ * The instant of an hour on a date. Unlike `organizationLocalDateTimeToInstant` it never throws:
+ * totals must be shown even when a DST change skips or repeats the hour.
+ */
+function instantOfHour(timezone: OrganizationTimezone, workDate: string, hour: number) {
+  const target = Date.parse(`${workDate}T00:00:00.000Z`) + hour * 3_600_000;
+  const guess = target - wallClockOffset(timezone, target);
+  return new Date(target - wallClockOffset(timezone, guess));
+}
+
+/** The late-night hours that begin on a date: from 22:00 to 5:00 the next morning. */
+function lateNightOf(timezone: OrganizationTimezone, workDate: string) {
+  const key = `${timezone}:${workDate}`;
+  let night = lateNightCache.get(key);
+  if (!night) {
+    night = {
+      endedAt: instantOfHour(timezone, addDays(workDate, 1), LATE_NIGHT_END_HOUR),
+      startedAt: instantOfHour(timezone, workDate, LATE_NIGHT_START_HOUR),
+    };
+    lateNightCache.set(key, night);
+  }
+  return night;
+}
+
+function overlapMinutes(
+  first: Readonly<{ endedAt: Date; startedAt: Date }>,
+  second: Readonly<{ endedAt: Date; startedAt: Date }>,
+) {
+  const startedAt = Math.max(first.startedAt.getTime(), second.startedAt.getTime());
+  const endedAt = Math.min(first.endedAt.getTime(), second.endedAt.getTime());
+  return Math.max(0, Math.floor((endedAt - startedAt) / 60_000));
+}
+
+/**
+ * The part of a finished shift worked between 22:00 and 5:00 in the organization, without breaks.
+ * It is included in the worked minutes and may overlap overtime. Returns null until 退勤.
+ */
+export function calculateLateNightMinutes(input: {
+  breaks: ReadonlyArray<Readonly<{ endedAt: Date; startedAt: Date }>>;
+  clockInAt?: Date;
+  clockOutAt?: Date;
+  timezone: OrganizationTimezone;
+}): number | null {
+  if (!input.clockInAt || !input.clockOutAt) return null;
+  const shift = { endedAt: input.clockOutAt, startedAt: input.clockInAt };
+  const lastDate = workDateFor(shift.endedAt, input.timezone);
+  let lateNightMinutes = 0;
+  // A shift that starts before 5:00 is still in the night that began the day before.
+  for (
+    let workDate = addDays(workDateFor(shift.startedAt, input.timezone), -1);
+    workDate <= lastDate;
+    workDate = addDays(workDate, 1)
+  ) {
+    const night = lateNightOf(input.timezone, workDate);
+    const worked = {
+      endedAt: new Date(Math.min(night.endedAt.getTime(), shift.endedAt.getTime())),
+      startedAt: new Date(Math.max(night.startedAt.getTime(), shift.startedAt.getTime())),
+    };
+    lateNightMinutes += overlapMinutes(night, shift);
+    for (const interval of input.breaks) lateNightMinutes -= overlapMinutes(worked, interval);
+  }
+  // Seconds are dropped per interval, so the sum could otherwise pass the worked minutes by one.
+  const { workedMinutes } = calculateDailyMinutes({ ...input, scheduledMinutes: 0 });
+  return Math.min(lateNightMinutes, workedMinutes);
+}

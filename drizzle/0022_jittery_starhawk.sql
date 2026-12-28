@@ -1,0 +1,4 @@
+ALTER TABLE "attendance_month_day_snapshots" ADD COLUMN "late_night_minutes" integer;--> statement-breakpoint
+ALTER TABLE "attendance_month_revisions" ADD COLUMN "late_night_minutes" integer;--> statement-breakpoint
+ALTER TABLE "attendance_month_day_snapshots" ADD CONSTRAINT "attendance_month_snapshots_late_night_nonnegative" CHECK ("attendance_month_day_snapshots"."late_night_minutes" IS NULL OR "attendance_month_day_snapshots"."late_night_minutes" >= 0);--> statement-breakpoint
+ALTER TABLE "attendance_month_revisions" ADD CONSTRAINT "attendance_month_revisions_late_night_nonnegative" CHECK ("attendance_month_revisions"."late_night_minutes" IS NULL OR "attendance_month_revisions"."late_night_minutes" >= 0);

@@ -282,6 +282,11 @@ export default function AttendanceManagementPage() {
         </StatePanel>
       ) : (
         <div aria-busy={loading} className="attendance-list-results">
+          {closing?.period.status === "closed" && closing.period.lateNightMinutes === null ? (
+            <p className="report-note">
+              この月の締めには深夜時間の記録がありません。締めを再開して締め直すと記録されます。
+            </p>
+          ) : null}
           <AttendanceTable
             days={visibleAttendance}
             onRevokeAbsence={closing?.period.status === "open" ? setAbsence : undefined}

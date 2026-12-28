@@ -380,7 +380,7 @@ export const screenCatalog = [
     title: "勤務実績",
     area: "勤務",
     roles: selfRoles,
-    purpose: "月ごとの実労働、所定時間、残業を確認します。",
+    purpose: "月ごとの実労働、所定時間、残業、深夜を確認します。",
     completion: "必要な日を確認し、修正申請へ進める",
     primaryAction: "対象月を確認",
     guideSlug: "employee-attendance",

@@ -1574,8 +1574,14 @@ export const attendanceMonthRevisions = pgTable(
     scheduledMinutes: integer("scheduled_minutes").notNull().default(0),
     workedMinutes: integer("worked_minutes").notNull().default(0),
     overtimeMinutes: integer("overtime_minutes").notNull().default(0),
+    /** 0 means no late-night work; null means the month was closed before it was recorded. */
+    lateNightMinutes: integer("late_night_minutes"),
   },
   (table) => [
+    check(
+      "attendance_month_revisions_late_night_nonnegative",
+      sql`${table.lateNightMinutes} IS NULL OR ${table.lateNightMinutes} >= 0`,
+    ),
     check("attendance_month_revisions_revision_positive", sql`${table.revision} > 0`),
     check(
       "attendance_month_revisions_reopen_complete",
@@ -1631,6 +1637,7 @@ export const attendanceMonthDaySnapshots = pgTable(
     workedMinutes: integer("worked_minutes"),
     breakMinutes: integer("break_minutes"),
     overtimeMinutes: integer("overtime_minutes"),
+    lateNightMinutes: integer("late_night_minutes"),
     workRuleId: uuid("work_rule_id").references(() => workRules.id, { onDelete: "restrict" }),
     workRuleName: text("work_rule_name"),
     overtimePolicyId: uuid("overtime_policy_id").references(() => overtimeRequestPolicies.id, {
@@ -1653,6 +1660,10 @@ export const attendanceMonthDaySnapshots = pgTable(
     check(
       "attendance_month_snapshots_leave_minutes_nonnegative",
       sql`${table.leaveScheduledMinutes} IS NULL OR ${table.leaveScheduledMinutes} >= 0`,
+    ),
+    check(
+      "attendance_month_snapshots_late_night_nonnegative",
+      sql`${table.lateNightMinutes} IS NULL OR ${table.lateNightMinutes} >= 0`,
     ),
     check(
       "attendance_month_snapshots_overtime_requested_nonnegative",

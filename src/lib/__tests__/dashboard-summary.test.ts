@@ -8,7 +8,8 @@ const summary = {
   absences: 0,
   activeEmployees: 12,
   conflictingDays: 0,
-  leaveDays: 3,
+  lateNightMinutes: 220,
+  leaveDays: 2.5,
   openDays: 2,
   overtime: [{ overtimeMinutes: 150 }, { overtimeMinutes: 30 }],
   overtimeReconciliations: { exceededRequest: 0, noActual: 0, unapprovedActual: 0 },
@@ -22,7 +23,7 @@ describe("management dashboard summary", () => {
   it("groups items into today, reviews and this month", () => {
     const groups = dashboardSummaryGroups(summary);
     expect(groups.map((group) => group.title)).toEqual(["今日", "審査待ち", "今月"]);
-    expect(groups.flatMap((group) => group.items)).toHaveLength(13);
+    expect(groups.flatMap((group) => group.items)).toHaveLength(14);
   });
 
   it("emphasizes actionable counts and quiets zero counts", () => {
@@ -37,6 +38,19 @@ describe("management dashboard summary", () => {
     expect(items.get("欠勤")?.state).toBe("quiet");
     expect(items.get("在籍従業員")).toMatchObject({ state: "info", value: "12名" });
     expect(items.get("今月の残業")).toMatchObject({ state: "info", value: "3時間" });
+    expect(items.get("今月の深夜")).toMatchObject({ state: "info", value: "3時間40分" });
+    expect(items.get("今月の休暇")).toMatchObject({ state: "info", value: "2.5日" });
+  });
+
+  it.each([
+    [0, "0分"],
+    [20, "20分"],
+    [220, "3時間40分"],
+  ])("shows %i late-night minutes without rounding to hours", (lateNightMinutes, value) => {
+    const items = dashboardSummaryGroups({ ...summary, lateNightMinutes }).flatMap(
+      (group) => group.items,
+    );
+    expect(items.find((item) => item.label === "今月の深夜")?.value).toBe(value);
   });
 
   it("keeps the existing filtered list destinations", () => {

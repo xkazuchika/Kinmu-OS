@@ -1,3 +1,4 @@
+import { formatDuration } from "@/lib/date-format";
 import type { managementDashboard } from "@/lib/reporting";
 
 type Dashboard = Awaited<ReturnType<typeof managementDashboard>>;
@@ -67,6 +68,8 @@ export function dashboardSummaryGroups(summary: Dashboard): readonly DashboardSu
       id: "month",
       items: [
         { label: "今月の残業", state: "info", value: `${overtimeHours}時間` },
+        // Late-night work is often short, so it is never rounded to hours.
+        { label: "今月の深夜", state: "info", value: formatDuration(summary.lateNightMinutes) },
         {
           href: "/attendance?status=leave",
           label: "今月の休暇",
