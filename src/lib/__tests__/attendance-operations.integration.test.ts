@@ -9,7 +9,7 @@ import {
   listClosedAttendanceSnapshots,
 } from "@/lib/attendance-closing";
 import { projectOperationalAttendanceMonth } from "@/lib/attendance-operations";
-import { AttendanceError, punchAttendance } from "@/lib/attendance";
+import { AttendanceError, listManagedAttendance, punchAttendance } from "@/lib/attendance";
 import type { SessionActor } from "@/lib/authorization";
 import { createDatabaseClient } from "@/lib/db/client";
 import {
@@ -292,6 +292,68 @@ describeDatabase("operational attendance projection", () => {
     });
     expect(byDate.get("2026-07-17")?.operationalStatus).toBe("unresolved");
     expect(byDate.get("2026-07-18")?.operationalStatus).toBe("non_workday");
+  });
+
+  it("lists only days without a clock-out as open, as many as the closing check counts", async () => {
+    const data = await fixture();
+    // The 13th stays unresolved; the 16th is leave on a day off, with a clock-in nobody finished.
+    for (const date of ["2026-07-13", "2026-07-14", "2026-07-15"]) {
+      await makeWorkday(data.organization.id, data.employee.id, date);
+    }
+    const leave = (workDate: string, units: number) =>
+      approveLeave({
+        adminUserId: data.adminUser.id,
+        employeeId: data.employee.id,
+        employeeUserId: data.employeeUser.id,
+        leaveType: data.leaveType,
+        organizationId: data.organization.id,
+        units,
+        workDate,
+      });
+    const started = async (workDate: string, status: "complete" | "open") => {
+      const [day] = await client.db
+        .insert(attendanceDays)
+        .values({
+          employeeId: data.employee.id,
+          organizationId: data.organization.id,
+          scheduledMinutes: 480,
+          status,
+          workDate,
+        })
+        .returning();
+      await client.db.insert(attendanceEvents).values({
+        attendanceDayId: day.id,
+        employeeId: data.employee.id,
+        occurredAt: new Date(`${workDate}T00:00:00.000Z`),
+        organizationId: data.organization.id,
+        type: "clock_in",
+      });
+    };
+    await started("2026-07-14", "open");
+    await started("2026-07-15", "complete");
+    await leave("2026-07-15", 2);
+    await started("2026-07-16", "open");
+    await leave("2026-07-16", 1);
+
+    const list = (openOnly: boolean) =>
+      listManagedAttendance(client.db, {
+        month: "2026-07",
+        openOnly,
+        organizationId: data.organization.id,
+      });
+    const statuses = new Map(
+      (await list(false)).map((day) => [day.workDate, day.operationalStatus]),
+    );
+    expect(["13", "14", "15", "16"].map((day) => statuses.get(`2026-07-${day}`))).toEqual([
+      "unresolved",
+      "open_punch",
+      "conflict",
+      "conflict",
+    ]);
+    const open = await list(true);
+    expect(open.map((day) => day.workDate)).toEqual(["2026-07-16", "2026-07-14"]);
+    const { blockers } = await inspectAttendanceMonth(client.db, data.organization.id, "2026-07");
+    expect(blockers).toMatchObject({ conflictingDays: 2, openDays: open.length });
   });
 
   it("rejects normal punching on an approved full-day leave", async () => {

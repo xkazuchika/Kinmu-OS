@@ -1,10 +1,16 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 
-import { auditReferenceIds, type AuditLogShape, type AuditReferences } from "@/lib/audit-log-view";
+import {
+  auditEmployeeEntityTypes,
+  auditReferenceIds,
+  type AuditLogShape,
+  type AuditReferences,
+} from "@/lib/audit-log-view";
 import type { AppDatabase } from "@/lib/db/client";
 import {
   approvalCases,
   attendanceCorrectionRequests,
+  auditLogs,
   departments,
   employees,
   leaveRequests,
@@ -32,6 +38,26 @@ const subjectTables = {
     table: overtimeWorkRequests,
   },
 } as const;
+
+/**
+ * Records about an employee. A record names the employee in its summary, has the employee as its
+ * target, or belongs to one of the employee's requests; which of them depends on the operation.
+ */
+export function auditAboutEmployee(organizationId: string, employeeId: string): SQL {
+  return or(
+    sql`coalesce(${auditLogs.metadata} ->> 'targetEmployeeId', ${auditLogs.metadata} ->> 'employeeId') = ${employeeId}`,
+    and(
+      inArray(auditLogs.entityType, [...auditEmployeeEntityTypes]),
+      eq(auditLogs.entityId, employeeId),
+    ),
+    ...Object.entries(subjectTables).map(([entityType, subject]) =>
+      and(
+        eq(auditLogs.entityType, entityType),
+        sql`${auditLogs.entityId} IN (SELECT ${subject.table.id}::text FROM ${subject.table} WHERE ${subject.table.organizationId} = ${organizationId} AND ${subject.employeeId} = ${employeeId})`,
+      ),
+    ),
+  )!;
+}
 
 /**
  * Resolves the identifiers a page of audit records refers to into names, with

@@ -1,3 +1,5 @@
+import { approvalRequestTypes, type ApprovalRequestType } from "@/lib/approval-types";
+
 /** Search conditions of the audit log screen, kept as the strings the API accepts. */
 export type AuditSearchFilters = Readonly<{
   action: string;
@@ -95,6 +97,68 @@ export function auditSearchParams(filters: AuditSearchFilters): URLSearchParams 
     if (value) params.set(key, value);
   }
   return params;
+}
+
+/** Conditions as the search applies them; values a condition does not accept are left out. */
+export type AuditSearchConditions = Readonly<{
+  action?: string;
+  actorUserId?: string;
+  approvalOnly?: true;
+  approvalRequestType?: ApprovalRequestType;
+  assignedApproverUserId?: string;
+  attendanceRevision?: number;
+  caseVersion?: number;
+  departmentId?: string;
+  employeeId?: string;
+  entityId?: string;
+  from?: string;
+  originalApproverUserId?: string;
+  overtimeRequestKind?: "holiday_work" | "overtime";
+  payrollOnly?: true;
+  profileId?: string;
+  runId?: string;
+  submittedOnBehalf?: boolean;
+  targetMonth?: string;
+  to?: string;
+  transitionStatus?: string;
+  validationResult?: "failed" | "passed";
+}>;
+
+/** Reads the query of `GET /api/audit` and of its CSV export, so both find the same records. */
+export function parseAuditSearchConditions(params: URLSearchParams): AuditSearchConditions {
+  const text = (key: AuditFilterKey) => params.get(key) || undefined;
+  const oneOf = <T extends string>(key: AuditFilterKey, values: readonly T[]) =>
+    values.find((value) => value === params.get(key));
+  const wholeNumber = (key: AuditFilterKey) => {
+    const value = Number(params.get(key));
+    return value && Number.isInteger(value) ? value : undefined;
+  };
+  const onlyWhenSet = (key: AuditFilterKey) => (params.get(key) === "1" ? true : undefined);
+  const submittedOnBehalf = params.get("submittedOnBehalf");
+  return {
+    action: text("action"),
+    actorUserId: text("actorUserId"),
+    approvalOnly: onlyWhenSet("approvalOnly"),
+    approvalRequestType: oneOf("approvalRequestType", approvalRequestTypes),
+    assignedApproverUserId: text("assignedApproverUserId"),
+    attendanceRevision: wholeNumber("attendanceRevision"),
+    caseVersion: wholeNumber("caseVersion"),
+    departmentId: text("departmentId"),
+    employeeId: text("employeeId"),
+    entityId: text("entityId"),
+    from: text("from"),
+    originalApproverUserId: text("originalApproverUserId"),
+    overtimeRequestKind: oneOf("overtimeRequestKind", ["overtime", "holiday_work"]),
+    payrollOnly: onlyWhenSet("payrollOnly"),
+    profileId: text("profileId"),
+    runId: text("runId"),
+    submittedOnBehalf:
+      submittedOnBehalf === "1" ? true : submittedOnBehalf === "0" ? false : undefined,
+    targetMonth: text("targetMonth"),
+    to: text("to"),
+    transitionStatus: text("transitionStatus"),
+    validationResult: oneOf("validationResult", ["passed", "failed"]),
+  };
 }
 
 export type AuditUserOption = Readonly<{ id: string; name: string; status: string }>;

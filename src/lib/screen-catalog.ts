@@ -651,6 +651,18 @@ export const screenCatalog = [
     navigationId: "payroll-exports",
   },
   {
+    id: "attendance-sheets",
+    pattern: "/reports/attendance-sheets",
+    title: "出勤簿",
+    area: "月次・出力",
+    roles: managerRoles,
+    purpose: "従業員ごとの出退勤と集計を1枚にまとめ、印刷します。",
+    completion: "対象月と締めの状態を確かめ、印刷またはPDFで保存できる",
+    primaryAction: "出勤簿を印刷",
+    guideSlug: "reports-and-audit",
+    navigationId: "reports",
+  },
+  {
     id: "reports",
     pattern: "/reports",
     title: "レポート",

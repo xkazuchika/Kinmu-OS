@@ -255,6 +255,44 @@ describeDatabase("audit API readability", () => {
     expect(references.employees[data.employee.id]?.name).toBe("山田 太郎");
   });
 
+  it("finds every record about an employee, however the operation names them", async () => {
+    const data = await fixture();
+    const record = (
+      action: typeof auditLogs.$inferInsert.action,
+      entityType: string,
+      entityId: string | null,
+      metadata: Record<string, unknown> = {},
+    ) => ({ action, entityId, entityType, metadata, organizationId: data.organization.id });
+    const { employee, formerEmployee, leaveRequest } = data;
+    await client.db.insert(auditLogs).values([
+      record("attendance_punched", "attendance", formerEmployee.id, { type: "clock_in" }),
+      record("employee_updated", "employee", formerEmployee.id),
+      record("payroll_employee_mapping_changed", "payroll_employee_mapping", formerEmployee.id),
+      record("leave_request_rejected", "leave_request", leaveRequest.id),
+      record("absence_changed", "absence", null, { employeeId: formerEmployee.id }),
+      record("approval_case_submitted", "leave_request", null, {
+        targetEmployeeId: formerEmployee.id,
+      }),
+      // About someone else, or about nobody in particular.
+      record("attendance_punched", "attendance", employee.id, { type: "clock_out" }),
+      record("employee_created", "employee", employee.id),
+      record("csv_exported", "attendance", null, { kind: "attendance" }),
+    ]);
+    const cookie = await data.session(data.hrAdmin.id);
+    const actions = async (employeeId: string) =>
+      (await search(cookie, `employeeId=${employeeId}`)).body.logs?.map((log) => log.action).sort();
+
+    expect(await actions(formerEmployee.id)).toEqual([
+      "absence_changed",
+      "approval_case_submitted",
+      "attendance_punched",
+      "employee_updated",
+      "leave_request_rejected",
+      "payroll_employee_mapping_changed",
+    ]);
+    expect(await actions(employee.id)).toEqual(["attendance_punched", "employee_created"]);
+  });
+
   it("resolves names with a fixed number of queries regardless of the number of records", async () => {
     const data = await fixture();
     const log = (index: number) => ({

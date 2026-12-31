@@ -80,8 +80,6 @@ export type Closing = {
     workedMinutes: number;
   };
 };
-export const minutes = (value: number | null) =>
-  value === null ? "—" : `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
 
 export const statusFilterLabels: Record<string, string> = {
   absence: "欠勤のみ",

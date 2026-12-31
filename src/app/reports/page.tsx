@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
+
 import { useOrganizationTimezone } from "@/components/organization-timezone";
 import { PageHeader, SelectField } from "@/components/ui";
 import { currentMonth } from "@/lib/time";
@@ -37,6 +39,17 @@ export default function ReportsPage() {
         この集計は業務確認用であり、36協定・法定休日労働・割増賃金等の法令適合を自動判定しません。承認予定分数は実績へ加算されません。
       </p>
       <section className="export-list">
+        <article>
+          <h2>出勤簿</h2>
+          <p>従業員ごとの出退勤の時刻と集計を1枚にまとめ、印刷またはPDFで保存します。</p>
+          <Link
+            className="ui-button ui-button--secondary"
+            href={`/reports/attendance-sheets?month=${month}`}
+            prefetch={false}
+          >
+            出勤簿を開く
+          </Link>
+        </article>
         <article>
           <h2>勤怠CSV</h2>
           <label className="ui-field" htmlFor="export-month">

@@ -5,9 +5,11 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { expectAuditLogsFullyDescribed } from "@/lib/__tests__/audit-log-coverage";
 import { sql } from "drizzle-orm";
 
+import { GET as auditExportGet } from "@/app/api/audit/export/route";
 import { GET as exportGet } from "@/app/api/exports/[kind]/route";
 import { listManagedAttendance } from "@/lib/attendance";
 import { closeAttendanceMonth } from "@/lib/attendance-closing";
+import { listAttendanceSheets } from "@/lib/attendance-sheets";
 import type { SessionActor } from "@/lib/authorization";
 import { createSession, SESSION_COOKIE_NAME } from "@/lib/auth";
 import { closeDatabase, createDatabaseClient } from "@/lib/db/client";
@@ -224,6 +226,10 @@ describeDatabase("100 employee performance smoke", () => {
     });
     const attendanceMs = performance.now() - attendanceStarted;
 
+    const openSheetsStarted = performance.now();
+    const openSheets = await listAttendanceSheets(client.db, ownerActor, "2026-05");
+    const openSheetsMs = performance.now() - openSheetsStarted;
+
     const dashboardStarted = performance.now();
     const dashboard = await managementDashboard(client.db, organization.id, "2026-05");
     const dashboardMs = performance.now() - dashboardStarted;
@@ -246,6 +252,10 @@ describeDatabase("100 employee performance smoke", () => {
     });
     const closedListMs = performance.now() - closedListStarted;
 
+    const closedSheetsStarted = performance.now();
+    const closedSheets = await listAttendanceSheets(client.db, ownerActor, "2026-05");
+    const closedSheetsMs = performance.now() - closedSheetsStarted;
+
     const session = await createSession(client.db, owner.id);
     const exportStarted = performance.now();
     const exported = await exportGet(
@@ -256,6 +266,25 @@ describeDatabase("100 employee performance smoke", () => {
     );
     const exportMs = performance.now() - exportStarted;
     const csv = await exported.text();
+
+    // About a month of 100 people: four punches on each of 20 days, and half as much of other work.
+    await client.db.execute(sql`
+      INSERT INTO audit_logs
+        (organization_id, actor_user_id, action, entity_type, entity_id, metadata, occurred_at)
+      SELECT ${organization.id}, ${owner.id}, 'attendance_punched', 'attendance', employees.id::text,
+        jsonb_build_object('type', 'clock_in', 'workDate', '2026-05-10'),
+        timestamptz '2026-05-01 00:00:00+00' + n * interval '1 minute'
+      FROM employees CROSS JOIN generate_series(1, 120) AS n
+      WHERE employees.organization_id = ${organization.id}
+    `);
+    const auditCsvStarted = performance.now();
+    const auditExported = await auditExportGet(
+      new Request("http://kinmu.test/api/audit/export?action=attendance_punched", {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${session.token}` },
+      }),
+    );
+    const auditCsv = await auditExported.text();
+    const auditCsvMs = performance.now() - auditCsvStarted;
 
     const payrollColumns: PayrollExportProfileConfig["columns"] = Array.from(
       { length: 60 },
@@ -365,7 +394,7 @@ describeDatabase("100 employee performance smoke", () => {
     const redownloadMs = performance.now() - redownloadStarted;
 
     console.info(
-      `Performance smoke: attendance=${attendanceMs.toFixed(1)}ms dashboard=${dashboardMs.toFixed(1)}ms notifications=${notificationMs.toFixed(1)}ms closing=${closingMs.toFixed(1)}ms closed-list=${closedListMs.toFixed(1)}ms csv=${exportMs.toFixed(1)}ms payroll-utf8-inspect=${inspectUtf8Ms.toFixed(1)}ms payroll-utf8-generate=${generateUtf8Ms.toFixed(1)}ms payroll-cp932-inspect=${inspectCp932Ms.toFixed(1)}ms payroll-cp932-generate=${generateCp932Ms.toFixed(1)}ms payroll-history=${historyMs.toFixed(1)}ms payroll-redownload=${redownloadMs.toFixed(1)}ms`,
+      `Performance smoke: attendance=${attendanceMs.toFixed(1)}ms dashboard=${dashboardMs.toFixed(1)}ms notifications=${notificationMs.toFixed(1)}ms closing=${closingMs.toFixed(1)}ms closed-list=${closedListMs.toFixed(1)}ms csv=${exportMs.toFixed(1)}ms sheets=${openSheetsMs.toFixed(1)}ms closed-sheets=${closedSheetsMs.toFixed(1)}ms audit-csv=${auditCsvMs.toFixed(1)}ms payroll-utf8-inspect=${inspectUtf8Ms.toFixed(1)}ms payroll-utf8-generate=${generateUtf8Ms.toFixed(1)}ms payroll-cp932-inspect=${inspectCp932Ms.toFixed(1)}ms payroll-cp932-generate=${generateCp932Ms.toFixed(1)}ms payroll-history=${historyMs.toFixed(1)}ms payroll-redownload=${redownloadMs.toFixed(1)}ms`,
     );
     expect(attendance).toHaveLength(3_100);
     expect(closedAttendance).toHaveLength(3_100);
@@ -377,6 +406,15 @@ describeDatabase("100 employee performance smoke", () => {
     expect(notificationInbox.items).toHaveLength(30);
     expect(exported.status).toBe(200);
     expect(csv.split("\r\n")).toHaveLength(3_102);
+    expect(openSheets.closing).toBeNull();
+    expect(closedSheets.closing?.revision).toBe(1);
+    expect(closedSheets.sheets).toEqual(openSheets.sheets);
+    expect(openSheets.sheets).toHaveLength(100);
+    expect(openSheets.sheets.every((sheet) => sheet.totals.workedDays === 31)).toBe(true);
+    expect(auditCsv.trimEnd().split("\r\n")).toHaveLength(12_001);
+    expect(openSheetsMs).toBeLessThan(3_000);
+    expect(closedSheetsMs).toBeLessThan(3_000);
+    expect(auditCsvMs).toBeLessThan(3_000);
     expect(attendanceMs).toBeLessThan(3_000);
     expect(dashboardMs).toBeLessThan(3_000);
     expect(notificationMs).toBeLessThan(3_000);

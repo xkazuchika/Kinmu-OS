@@ -46,6 +46,8 @@ export type OperationalAttendanceDay = Readonly<{
   leaveTypeCode: string | null;
   leaveTypeName: string | null;
   leaveUnits: number | null;
+  /** Started without 退勤, whatever the day conflicts with; the closing check counts the same days. */
+  openPunch: boolean;
   operationalStatus: AttendanceOperationStatus;
   overtimeMinutes: number | null;
   overtimeActualMinutes: number | null;
@@ -355,6 +357,7 @@ export async function projectOperationalAttendanceMonth(
         leaveTypeCode: leave?.leaveTypeCode ?? null,
         leaveTypeName: leave?.leaveTypeName ?? null,
         leaveUnits: leave?.units ?? null,
+        openPunch,
         operationalStatus,
         overtimeMinutes: attendance?.overtimeMinutes ?? null,
         overtimeActualMinutes: null,

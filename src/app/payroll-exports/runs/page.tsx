@@ -6,16 +6,8 @@ import { PayrollExportNav, PayrollStatus } from "@/components/payroll-export-nav
 import { Button, ConfirmDialog, EmptyState, Field, PageHeader, Toast } from "@/components/ui";
 import type { PayrollRun } from "@/lib/payroll-ui-types";
 import { useOrganizationTimezone } from "@/components/organization-timezone";
+import { saveDownload } from "@/lib/browser-download";
 import { formatDateTime } from "@/lib/date-format";
-
-function saveDownload(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
 
 export default function PayrollRunsPage() {
   const timezone = useOrganizationTimezone();

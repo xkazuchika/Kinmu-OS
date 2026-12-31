@@ -5,6 +5,7 @@ import {
   auditFilterSections,
   auditSearchParams,
   emptyAuditSearchFilters,
+  parseAuditSearchConditions,
   type AuditFilterKey,
 } from "@/lib/audit-search-filters";
 
@@ -36,5 +37,49 @@ describe("audit search filters", () => {
       runId: " ",
     });
     expect(params.toString()).toBe("action=role_changed&actorUserId=user-1&from=2026-12-01");
+  });
+
+  it("reads every condition back from the parameters the form sends", () => {
+    const filled = {
+      ...emptyAuditSearchFilters,
+      action: "role_changed",
+      actorUserId: "user-1",
+      approvalOnly: "1",
+      approvalRequestType: "leave",
+      assignedApproverUserId: "user-2",
+      attendanceRevision: "2",
+      caseVersion: "3",
+      departmentId: "department-1",
+      employeeId: "employee-1",
+      entityId: "entity-1",
+      from: "2026-12-01",
+      originalApproverUserId: "user-3",
+      overtimeRequestKind: "holiday_work",
+      payrollOnly: "1",
+      profileId: "profile-1",
+      runId: "run-1",
+      submittedOnBehalf: "0",
+      targetMonth: "2026-12",
+      to: "2026-12-31",
+      transitionStatus: "approved",
+      validationResult: "failed",
+    };
+    expect(parseAuditSearchConditions(auditSearchParams(filled))).toEqual({
+      ...filled,
+      approvalOnly: true,
+      attendanceRevision: 2,
+      caseVersion: 3,
+      payrollOnly: true,
+      submittedOnBehalf: false,
+    });
+  });
+
+  it("leaves out conditions that are empty or not accepted", () => {
+    const conditions = parseAuditSearchConditions(
+      new URLSearchParams(
+        "action=&approvalRequestType=other&caseVersion=x&payrollOnly=0&submittedOnBehalf=2&validationResult=ok",
+      ),
+    );
+    expect(JSON.stringify(conditions)).toBe("{}");
   });
 });

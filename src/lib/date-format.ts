@@ -184,6 +184,12 @@ export function formatPaddedDuration(minutes: number | null): string {
   return `${Math.floor(minutes / 60)}時間${String(minutes % 60).padStart(2, "0")}分`;
 }
 
+/** "8:05" for minutes in a table of times; "—" when not recorded. */
+export function formatClockDuration(minutes: number | null): string {
+  if (minutes === null) return "—";
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
 /** "09:05" for an `<input type="time">` value, in the organization timezone. */
 export function timeInputValue(value: Instant, timezone: string): string {
   const parts = instantParts(value, timezone);
@@ -204,4 +210,12 @@ export function dateTimeInputValue(value: Instant, timezone: string): string {
   if (!parts) return "";
   const pad = (part: number) => String(part).padStart(2, "0");
   return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hour)}:${pad(parts.minute)}`;
+}
+
+/** "2026-12-21 09:05:30" for CSV cells, sortable in a spreadsheet, in the organization timezone. */
+export function formatTimestamp(value: Instant, timezone: string): string {
+  const date = toDate(value);
+  if (!date) return "";
+  const seconds = String(date.getUTCSeconds()).padStart(2, "0");
+  return `${dateTimeInputValue(date, timezone).replace("T", " ")}:${seconds}`;
 }

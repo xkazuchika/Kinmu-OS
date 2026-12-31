@@ -518,13 +518,7 @@ export async function listManagedAttendance(
       const affiliation = affiliationByEmployee.get(day.employeeId);
       return !input.departmentId || affiliation?.departmentId === input.departmentId;
     })
-    .filter(
-      (day) =>
-        !input.openOnly ||
-        day.operationalStatus === "open_punch" ||
-        day.operationalStatus === "unresolved" ||
-        day.operationalStatus === "conflict",
-    )
+    .filter((day) => !input.openOnly || day.openPunch)
     .filter(
       (day) =>
         !input.operationalStatuses?.length ||

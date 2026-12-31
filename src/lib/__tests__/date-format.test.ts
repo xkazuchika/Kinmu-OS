@@ -5,13 +5,14 @@ import {
   formatClockTimeRange,
   formatDate,
   formatDateTime,
-  formatInputTime,
   formatDateTimeRange,
   formatDayOfMonth,
   formatDuration,
+  formatInputTime,
   formatMonthDay,
   formatTime,
   formatTimeRange,
+  formatTimestamp,
   formatWorkDate,
   formatWorkDateRange,
   formatYearMonth,
@@ -70,6 +71,13 @@ describe("organization timezone date formatting", () => {
     expect(timeInputValue("invalid", tokyo)).toBe("");
     expect(dateTimeInputValue("2026-12-21T15:05:00.000Z", tokyo)).toBe("2026-12-22T00:05");
     expect(dateTimeInputValue("2026-12-21T15:05:00.000Z", "UTC")).toBe("2026-12-21T15:05");
+  });
+
+  it("stamps an instant to the second for a spreadsheet, in the organization timezone", () => {
+    expect(formatTimestamp("2026-11-04T00:02:05.000Z", tokyo)).toBe("2026-11-04 09:02:05");
+    expect(formatTimestamp("2026-11-04T15:00:59.999Z", tokyo)).toBe("2026-11-05 00:00:59");
+    expect(formatTimestamp("2026-11-04T00:02:05.000Z", "Asia/Kolkata")).toBe("2026-11-04 05:32:05");
+    expect(formatTimestamp("", tokyo)).toBe("");
   });
 
   it("keeps invalid input visible instead of throwing", () => {

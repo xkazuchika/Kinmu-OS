@@ -102,7 +102,8 @@ function transformValue(column: PayrollExportColumn, value: unknown) {
   }
 }
 
-function formulaCandidate(value: string) {
+/** True for text a spreadsheet would run as a formula. */
+export function formulaCandidate(value: string) {
   return /^[=+\-@]/u.test(value.trimStart());
 }
 

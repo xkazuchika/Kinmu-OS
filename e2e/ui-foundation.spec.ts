@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { formatDayOfMonth, formatWorkDate, formatYearMonth } from "../src/lib/date-format";
@@ -363,6 +365,7 @@ test("major management screens keep their purpose and fit narrow viewports", asy
     "/overtime/settings",
     "/overtime/reviews",
     "/reports",
+    "/reports/attendance-sheets",
     "/audit",
     "/payroll-exports",
     "/payroll-exports/profiles",
@@ -2850,5 +2853,262 @@ test("a night shift is corrected after midnight, and HR adds its break on reques
   await expect(row.locator('td[data-label="深夜"]')).toHaveText("—");
   expect(await fitsViewport(page)).toBe(true);
   await page.unrouteAll({ behavior: "wait" });
+  expect(problems).toEqual([]);
+});
+
+test("audit log exports what the search found, whatever the form shows since", async ({ page }) => {
+  const problems = collectConsoleProblems(page);
+  await page.setViewportSize({ height: 900, width: 1440 });
+  await login(page, hrAdmin.email, hrAdmin.password);
+  await page.goto("/audit");
+  const form = page.getByRole("form", { name: "監査ログの検索条件" });
+  const exportButton = page.getByRole("button", { name: "CSVを出力" });
+  const search = async () => {
+    await Promise.all([
+      page.waitForResponse((response) => response.url().includes("/api/audit?")),
+      form.getByRole("button", { name: "検索" }).click(),
+    ]);
+  };
+  await expect(exportButton).toHaveCount(0);
+  await form.locator("#audit-action").selectOption({ label: "ログイン" });
+  await form.locator("#audit-actor").selectOption({ label: "管理 太郎" });
+  await search();
+  const rows = page.getByRole("table", { name: "監査ログ" }).locator("tbody tr");
+  await expect(rows.first()).toBeVisible();
+  const found = await rows.count();
+  await expect(page.locator(".audit-result-count")).toHaveText(`${found}件の記録`);
+
+  // A changed field that was not searched does not change what is exported.
+  await form.locator("#audit-actor").selectOption({ label: "従業員 花子" });
+  const [download] = await Promise.all([page.waitForEvent("download"), exportButton.click()]);
+  expect(download.suggestedFilename()).toBe("kinmu-audit-logs.csv");
+  const lines = (await readFile(await download.path(), "utf8"))
+    .replace(/^\uFEFF/, "")
+    .trimEnd()
+    .split("\r\n")
+    .map((line) => line.split(","));
+  expect(lines[0]).toEqual([
+    "日時",
+    "操作",
+    "操作者",
+    "対象の種類",
+    "対象",
+    "従業員番号",
+    "詳細",
+    "操作コード",
+    "対象ID",
+    "記録ID",
+  ]);
+  expect(lines).toHaveLength(found + 1);
+  for (const line of lines.slice(1)) {
+    expect(line[0]).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    expect(line.slice(1, 3)).toEqual(["ログイン", "管理 太郎"]);
+  }
+
+  // The export is on record with its conditions by name.
+  await form.locator("#audit-action").selectOption({ label: "CSV出力" });
+  await form.locator("#audit-actor").selectOption({ label: "労務 管理子" });
+  await search();
+  const record = rows.first();
+  await expect(record.locator('td[data-label="対象"]')).toHaveText("監査ログ");
+  await record.getByText("詳細を表示").click();
+  const detail = record.locator(".audit-detail__list");
+  await expect(detail).toContainText("対象データ監査ログ");
+  await expect(detail).toContainText("操作: ログイン");
+  await expect(detail).toContainText("操作者: 管理 太郎");
+  await expect(detail).toContainText(`行数${found}行`);
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v014-audit-desktop.png" });
+
+  await page.setViewportSize({ height: 720, width: 320 });
+  await expect(exportButton).toBeVisible();
+  expect(await fitsViewport(page)).toBe(true);
+
+  // Beyond the limit of the screen the notice offers the file, and a refusal is shown, not saved.
+  await page.route("**/api/audit?**", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { limit: number; logs: unknown[] };
+    await route.fulfill({ json: { ...body, limit: body.logs.length }, response });
+  });
+  await search();
+  await expect(page.getByText(/件まで表示しています/)).toBeVisible();
+  await expect(page.getByText(/CSVには、条件に一致する記録をすべて出力できます。/)).toBeVisible();
+  expect(await fitsViewport(page)).toBe(true);
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v014-audit-limit-320.png" });
+  const refusal = "条件に一致する記録が50,000件を超えています。期間を分けて出力してください。";
+  await page.route("**/api/audit/export?**", (route) =>
+    route.fulfill({ json: { error: refusal }, status: 422 }),
+  );
+  let downloads = 0;
+  page.on("download", () => (downloads += 1));
+  await exportButton.click();
+  await expect(page.getByRole("alert").filter({ hasText: refusal })).toBeVisible();
+  await expect(exportButton).toBeEnabled();
+  expect(downloads).toBe(0);
+  expect(await fitsViewport(page)).toBe(true);
+  await page.unrouteAll({ behavior: "wait" });
+
+  await form.locator("#audit-action").selectOption({ label: "初期設定完了" });
+  await form.locator("#audit-actor").selectOption({ label: "従業員 花子" });
+  await search();
+  await expect(page.getByText("条件に一致する監査ログはありません")).toBeVisible();
+  await expect(exportButton).toHaveCount(0);
+  expect(problems.filter((problem) => !problem.includes("status of 422"))).toEqual([]);
+});
+
+test("attendance sheets show a month per employee and print one A4 page each", async ({ page }) => {
+  const problems = collectConsoleProblems(page);
+  await page.setViewportSize({ height: 900, width: 1440 });
+  for (const account of [employee, approver]) {
+    await login(page, account.email, account.password);
+    await page.goto("/reports/attendance-sheets?month=2026-09");
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("heading", { name: "出勤簿" })).toHaveCount(0);
+  }
+
+  await login(page, hrAdmin.email, hrAdmin.password);
+  await page.goto("/reports");
+  await page.locator("#export-month").fill("2026-09");
+  await page.getByRole("link", { name: "出勤簿を開く" }).click();
+  await expect(page).toHaveURL(/\/reports\/attendance-sheets\?month=2026-09$/);
+  await expect(page.getByRole("heading", { level: 1, name: "出勤簿" })).toBeVisible();
+  const form = page.getByRole("form", { name: "出勤簿の対象" });
+  await expect(form.getByLabel("対象月")).toHaveValue("2026-09");
+  await form.getByLabel("従業員").selectOption({ label: `${employee.employeeNumber} 従業員 花子` });
+  await form.getByRole("button", { name: "表示" }).click();
+  const sheets = page.locator(".attendance-sheet");
+  await expect(sheets).toHaveCount(1);
+  const sheet = page.getByRole("article", { name: "従業員 花子の出勤簿" });
+  await expect(sheet).toContainText("未確定");
+  await expect(sheet).toContainText("UI検証株式会社");
+  await expect(sheet).toContainText("UI検証部");
+  await expect(sheet.locator("tbody tr")).toHaveCount(31);
+  const row = (day: string) =>
+    sheet.locator("tbody tr").filter({ has: page.getByRole("rowheader", { name: day }) });
+  await expect(row("17日(木)").locator("td")).toHaveText([
+    "勤務",
+    "22:00",
+    "翌6:00",
+    "1:00",
+    "7:00",
+    "8:00",
+    "0:00",
+    "6:00",
+    /^修正あり/,
+  ]);
+  await expect(row("18日(金)").locator("td").nth(2)).toHaveText("");
+  await expect(row("19日(土)").locator("td").first()).toHaveText("休日");
+
+  // Only the sheet has the regular weight of the digits; every other screen keeps its own.
+  const weights = await page.evaluate(() =>
+    [...document.fonts]
+      .filter((font) => font.family.includes("BIZ UDGothic"))
+      .map((font) => `${font.family.replaceAll('"', "")} ${font.weight}`),
+  );
+  expect(new Set(weights)).toEqual(new Set(["BIZ UDGothic 700", "BIZ UDGothic Sheet 400"]));
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v014-sheet-desktop.png" });
+
+  await page.setViewportSize({ height: 720, width: 320 });
+  await expect(row("17日(木)").locator("td").nth(2)).toBeVisible();
+  await expect(row("19日(土)").locator("td:visible")).toHaveText(["休日"]);
+  expect(await fitsViewport(page)).toBe(true);
+  await page.screenshot({ fullPage: true, path: "/tmp/kinmu-v014-sheet-320.png" });
+
+  // Someone else's identifier finds nothing and says so.
+  await page.goto(
+    "/reports/attendance-sheets?month=2026-09&employeeId=00000000-0000-4000-8000-000000000000",
+  );
+  await expect(page.getByText("対象の記録がありません")).toBeVisible();
+  await expect(page.getByRole("button", { name: "印刷" })).toHaveCount(0);
+  await page.goto("/reports/attendance-sheets?month=2019-01");
+  await expect(page.getByText(/条件を変えて表示してください/)).toBeVisible();
+  expect(await fitsViewport(page)).toBe(true);
+  await page.setViewportSize({ height: 900, width: 1440 });
+
+  // The month closed twice earlier shows what it was closed with.
+  for (let index = 1; index <= 12; index += 1) {
+    const month = `2025-${String(index).padStart(2, "0")}`;
+    const state = (await (
+      await page.request.get(`/api/attendance/closing?month=${month}`)
+    ).json()) as { closing: { period: { currentRevision: number; status: string } } };
+    if (state.closing.period.status !== "closed") continue;
+    await page.goto(`/reports/attendance-sheets?month=${month}`);
+    await expect(sheet).toContainText(
+      `締め済み（リビジョン${state.closing.period.currentRevision}）`,
+    );
+    await expect(sheet).toContainText("締めた人: 労務 管理子");
+    await expect(sheet.getByText("未確定")).toHaveCount(0);
+    await expect(row("15日").locator("td").nth(1)).toHaveText("9:00");
+    await expect(row("15日").locator("td").nth(2)).toHaveText(/^18:\d{2}$/);
+    break;
+  }
+
+  // Three people of a department in a month of 31 days, one of whom joined on the 14th.
+  const department = await page.request.post("/api/departments", {
+    data: { code: `S-${runId}`, name: `出勤簿検証部 ${runId}` },
+  });
+  expect(department.status(), await department.text()).toBe(201);
+  const { id: departmentId } = (await department.json()).department as { id: string };
+  for (const [index, joinedOn] of ["2026-01-01", "2026-01-01", "2026-10-14"].entries()) {
+    const created = await page.request.post("/api/employees", {
+      data: {
+        contactEmail: "",
+        departmentId,
+        displayName: `印刷 ${index + 1}子`,
+        employeeNumber: `S${index + 1}-${runId}`,
+        employmentType: "full_time",
+        familyName: "印刷",
+        givenName: `${index + 1}子`,
+        joinedOn,
+        status: "active",
+      },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+  }
+  await page.goto("/reports/attendance-sheets?month=2026-10");
+  await form.getByLabel("部署").selectOption({ label: `出勤簿検証部 ${runId}` });
+  await form.getByRole("button", { name: "表示" }).click();
+  await expect(sheets).toHaveCount(3);
+  await expect(form.getByLabel("部署")).toHaveValue(departmentId);
+  await expect(page.getByText(/^3人分の出勤簿です。/)).toBeVisible();
+  await expect(sheets.nth(2).locator("tbody tr").nth(12)).toContainText("13日(火)—");
+  await page.evaluate(() => {
+    window.print = () => document.body.setAttribute("data-printed", "true");
+  });
+  await page.getByRole("button", { name: "印刷" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-printed", "true");
+
+  const pdf = (
+    await page.pdf({ path: "/tmp/kinmu-v014-sheets.pdf", preferCSSPageSize: true })
+  ).toString("latin1");
+  expect(pdf.match(/\/Type\s*\/Page\b(?!s)/g)).toHaveLength(3);
+  for (const [, width, height] of pdf.matchAll(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/g)) {
+    expect(Math.abs(Number(width) - 595)).toBeLessThan(2);
+    expect(Math.abs(Number(height) - 842)).toBeLessThan(2);
+  }
+
+  // The printable width of A4 is below the width at which tables turn into cards on screen.
+  await page.emulateMedia({ media: "print" });
+  await page.setViewportSize({ height: 1000, width: 718 });
+  await expect(sheets.first().getByRole("columnheader", { name: "実労働" })).toBeVisible();
+  expect(
+    await sheets
+      .first()
+      .locator("tbody tr")
+      .first()
+      .evaluate((node) => getComputedStyle(node).display),
+  ).toBe("table-row");
+  for (const hidden of [
+    page.locator(".app-sidebar"),
+    page.locator(".app-topbar"),
+    page.locator(".app-bottom-nav"),
+    page.locator(".app-route-context"),
+    page.getByRole("heading", { level: 1 }),
+    form,
+    page.getByRole("button", { name: "印刷" }),
+  ]) {
+    await expect(hidden).toBeHidden();
+  }
+  expect(await fitsViewport(page)).toBe(true);
+  await page.emulateMedia({ media: null });
   expect(problems).toEqual([]);
 });

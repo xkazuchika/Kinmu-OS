@@ -1,8 +1,8 @@
 import Link from "next/link";
 
-import { minutes, type Attendance } from "@/components/attendance-list/types";
+import type { Attendance } from "@/components/attendance-list/types";
 import { Button, Table } from "@/components/ui";
-import { formatDayOfMonth } from "@/lib/date-format";
+import { formatClockDuration, formatDayOfMonth } from "@/lib/date-format";
 import {
   attendanceStatusLabels,
   formatLeaveUnits,
@@ -48,7 +48,7 @@ function LedgerTime({ missing, value }: { missing?: boolean; value: number | nul
         <span className="sr-only">未記録</span>
       </span>
     );
-  return <span className="ledger-time">{minutes(value)}</span>;
+  return <span className="ledger-time">{formatClockDuration(value)}</span>;
 }
 
 export function AttendanceTable({
@@ -92,7 +92,7 @@ export function AttendanceTable({
             <td data-label="勤務予定の根拠">{day.calendarLabel}</td>
             <td data-label="休暇・欠勤">
               {day.leaveTypeName
-                ? `${day.leaveTypeName} ${formatLeaveUnits(day.leaveUnits ?? 0)}（${minutes(day.leaveScheduledMinutes)}）`
+                ? `${day.leaveTypeName} ${formatLeaveUnits(day.leaveUnits ?? 0)}（${formatClockDuration(day.leaveScheduledMinutes)}）`
                 : day.absenceReason
                   ? `欠勤：${day.absenceReason}`
                   : "—"}
@@ -129,7 +129,7 @@ export function AttendanceTable({
               {day.overtimeRequestedMinutes !== null ? (
                 <>
                   <br />
-                  <small>承認申請 {minutes(day.overtimeRequestedMinutes)}</small>
+                  <small>承認申請 {formatClockDuration(day.overtimeRequestedMinutes)}</small>
                 </>
               ) : null}
             </td>
@@ -145,8 +145,8 @@ export function AttendanceTable({
                 <>
                   <br />
                   <small>
-                    実績 {minutes(day.overtimeActualMinutes)}・差分 {day.overtimeDifferenceMinutes}
-                    分
+                    実績 {formatClockDuration(day.overtimeActualMinutes)}・差分{" "}
+                    {day.overtimeDifferenceMinutes}分
                   </small>
                 </>
               ) : null}

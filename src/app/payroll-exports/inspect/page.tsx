@@ -19,6 +19,7 @@ import type {
   PayrollProfile,
   PayrollProfileVersion,
 } from "@/lib/payroll-ui-types";
+import { saveDownload } from "@/lib/browser-download";
 import { formatYearMonth } from "@/lib/date-format";
 import { currentMonth } from "@/lib/time";
 
@@ -145,13 +146,7 @@ export default function PayrollInspectPage() {
       setInspection(undefined);
       return;
     }
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `payroll-${month}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    saveDownload(await response.blob(), `payroll-${month}.csv`);
     setSuccess(
       `CSVを生成しました。run ID: ${response.headers.get("X-Kinmu-Payroll-Run-Id") ?? "保存済み"}`,
     );

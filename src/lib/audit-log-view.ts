@@ -16,6 +16,7 @@ import {
   formatWorkDate,
   formatYearMonth,
 } from "@/lib/date-format";
+import type { AuditFilterKey } from "@/lib/audit-search-filters";
 import {
   approvalRequestTypeLabels,
   formatLeaveUnits,
@@ -211,6 +212,7 @@ const entityTypeLabels: Readonly<Record<string, string>> = {
   attendance: "勤怠",
   attendance_correction: "勤怠修正",
   attendance_month: "月次勤怠",
+  "audit-logs": "監査ログ",
   calendar_exception_deactivated: "日付例外の取消",
   company_calendar_exception: "会社の日付例外",
   department: "部署",
@@ -303,56 +305,61 @@ export type AuditSubject = Readonly<{
   typeLabel: string;
 }>;
 
-function metadataString(log: AuditLogRecord, key: string): string | undefined {
+function metadataString(log: AuditLogShape, key: string): string | undefined {
   const value = log.metadata[key];
   return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+/**
+ * Records whose target is the employee itself. CSV exports of attendance share a type with
+ * punches but have no target.
+ */
+export const auditEmployeeEntityTypes = [
+  "attendance",
+  "employee",
+  "payroll_employee_mapping",
+] as const;
+
+/** The employee a record is about, when it is about one; its number tells namesakes apart. */
+export function auditSubjectEmployeeId(
+  log: AuditLogShape,
+  references: AuditReferences,
+): string | undefined {
+  if (auditEmployeeEntityTypes.some((type) => type === log.entityType)) {
+    return log.entityId ?? undefined;
+  }
+  if (auditSubjectEntityTypes.some((type) => type === log.entityType)) {
+    return log.entityId ? references.subjects[`${log.entityType}:${log.entityId}`] : undefined;
+  }
+  switch (log.entityType) {
+    case "absence":
+    case "leave_adjustment":
+    case "leave_expiry":
+    case "leave_grant":
+    case "work_rule":
+      return metadataString(log, "employeeId");
+    default:
+      return undefined;
+  }
 }
 
 /** What the record is about: a type label plus a name, never an identifier. */
 export function auditSubject(log: AuditLogRecord, references: AuditReferences): AuditSubject {
   const typeLabel = auditEntityTypeLabel(log.entityType);
   const id = log.entityId;
+  const employeeId = auditSubjectEmployeeId(log, references);
+  const employeeSubject = employeeId ? auditEmployeeName(employeeId, references) : undefined;
   switch (log.entityType) {
     case "user":
       return { name: id ? auditUserName(id, references) : undefined, typeLabel };
-    case "employee":
-    case "payroll_employee_mapping":
-      return { name: id ? auditEmployeeName(id, references) : undefined, typeLabel };
-    case "attendance":
-      // Punches use the employee as the target; CSV exports of attendance have none.
-      return { name: id ? auditEmployeeName(id, references) : undefined, typeLabel };
     case "department":
       return { name: id ? departmentName(id, references) : undefined, typeLabel };
     case "payroll_export_profile":
       return { name: id ? payrollProfileName(id, references) : undefined, typeLabel };
     case "approval_case":
-    case "attendance_correction":
-    case "leave_request":
-    case "overtime_work_request": {
-      const employeeId = id ? references.subjects[`${log.entityType}:${id}`] : undefined;
-      return {
-        href: log.entityType === "approval_case" && id ? `/approvals/${id}` : undefined,
-        name: employeeId ? auditEmployeeName(employeeId, references) : undefined,
-        typeLabel,
-      };
-    }
-    case "absence":
-    case "leave_adjustment":
-    case "leave_expiry":
-    case "leave_grant": {
-      const employeeId = metadataString(log, "employeeId");
-      return {
-        name: employeeId ? auditEmployeeName(employeeId, references) : undefined,
-        typeLabel,
-      };
-    }
-    case "work_rule": {
-      const employeeId = metadataString(log, "employeeId");
-      return {
-        name: employeeId ? auditEmployeeName(employeeId, references) : "組織全体の既定",
-        typeLabel,
-      };
-    }
+      return { href: id ? `/approvals/${id}` : undefined, name: employeeSubject, typeLabel };
+    case "work_rule":
+      return { name: employeeSubject ?? "組織全体の既定", typeLabel };
     case "attendance_month": {
       const month = metadataString(log, "month");
       return { name: month ? formatYearMonth(month) : undefined, typeLabel };
@@ -369,7 +376,7 @@ export function auditSubject(log: AuditLogRecord, references: AuditReferences): 
       return { name: date ? formatWorkDate(date) : undefined, typeLabel };
     }
     default:
-      return { typeLabel };
+      return { name: employeeSubject, typeLabel };
   }
 }
 
@@ -397,6 +404,8 @@ export type AuditDetailView = Readonly<{
 type ValueKind =
   | Readonly<{ kind: "bool"; no?: string; yes?: string }>
   | Readonly<{ kind: "bytes" }>
+  /** The search conditions of an exported audit CSV, kept together so searches do not match them. */
+  | Readonly<{ kind: "conditions" }>
   | Readonly<{ kind: "count"; unit?: string }>
   | Readonly<{ kind: "date" }>
   | Readonly<{ kind: "dateList" }>
@@ -465,6 +474,7 @@ const routeReasonLabels: Readonly<Record<string, string>> = {
 const kindLabels: Readonly<Record<string, string>> = {
   ...approvalRequestTypeLabels,
   attendance: "勤怠",
+  "audit-logs": "監査ログ",
   departments: "部署",
   employees: "従業員",
   "leave-ledger": "休暇台帳",
@@ -476,6 +486,17 @@ const text: ValueKind = { kind: "text" };
 const count: ValueKind = { kind: "count" };
 const date: ValueKind = { kind: "date" };
 
+/** The keys a closing records its differences under, which past records keep, in reading order. */
+const reconciliationKeys: ReadonlyArray<
+  readonly [string, keyof typeof overtimeReconciliationLabels]
+> = [
+  ["exceededRequest", "exceeded_request"],
+  ["noActual", "no_actual"],
+  ["unapprovedActual", "unapproved_actual"],
+  ["underRequest", "under_request"],
+  ["withinRequest", "within_request"],
+];
+
 /**
  * Field definitions in display order. Keys mean the same thing wherever they
  * are recorded unless an operation-specific override below says otherwise.
@@ -486,6 +507,7 @@ const fieldDefinitions: ReadonlyArray<readonly [string, FieldDefinition]> = [
     { label: "申請種別", value: { kind: "enum", labels: approvalRequestTypeLabels } },
   ],
   ["kind", { label: "種類", value: { kind: "enum", labels: kindLabels } }],
+  ["conditions", { label: "出力条件", value: { kind: "conditions" } }],
   ["targetEmployeeId", { label: "対象従業員", value: employee }],
   ["employeeId", { label: "対象従業員", value: employee }],
   ["employeeNumber", { label: "社員番号", value: text }],
@@ -632,6 +654,49 @@ const fieldDefinitions: ReadonlyArray<readonly [string, FieldDefinition]> = [
   ["reason", { label: "理由", nullText: "なし", value: text }],
 ];
 
+/** The conditions of an audit search, labelled as on the search form. */
+const conditionDefinitions: Readonly<Record<AuditFilterKey, FieldDefinition>> = {
+  from: { label: "開始日", value: date },
+  to: { label: "終了日", value: date },
+  action: {
+    label: "操作",
+    value: {
+      kind: "enum",
+      labels: Object.fromEntries(auditActions.map((action) => [action, auditActionLabel(action)])),
+    },
+  },
+  actorUserId: { label: "操作者", value: user },
+  employeeId: { label: "対象従業員", value: employee },
+  targetMonth: { label: "対象月", value: { kind: "month" } },
+  approvalRequestType: {
+    label: "承認申請種別",
+    value: { kind: "enum", labels: approvalRequestTypeLabels },
+  },
+  departmentId: { label: "申請時部署", value: { kind: "department" } },
+  submittedOnBehalf: {
+    label: "代理作成",
+    value: { kind: "bool", no: "本人作成のみ", yes: "代理作成のみ" },
+  },
+  originalApproverUserId: { label: "元担当者", value: user },
+  assignedApproverUserId: { label: "実担当者", value: user },
+  caseVersion: { label: "申請の版", value: count },
+  transitionStatus: { label: "遷移後状態", value: { kind: "enum", labels: statusLabels } },
+  approvalOnly: { label: "承認運用操作", value: { kind: "bool", yes: "承認運用のみ" } },
+  profileId: { label: "給与連携プロファイル", value: { kind: "payrollProfile" } },
+  attendanceRevision: { label: "締めリビジョン", value: count },
+  validationResult: {
+    label: "給与検査結果",
+    value: { kind: "enum", labels: { failed: "要修正", passed: "成功" } },
+  },
+  payrollOnly: { label: "給与連携操作", value: { kind: "bool", yes: "給与連携のみ" } },
+  overtimeRequestKind: {
+    label: "残業申請区分",
+    value: { kind: "enum", labels: approvalRequestTypeLabels },
+  },
+  entityId: { label: "申請・対象のID", value: text },
+  runId: { label: "給与CSVの出力ID", value: text },
+};
+
 const fieldOrder = new Map(fieldDefinitions.map(([key], index) => [key, index]));
 const baseFields = new Map(fieldDefinitions);
 
@@ -690,6 +755,10 @@ function maskIdentifiers(value: unknown): unknown {
   return value;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function plain(value: unknown): string {
   if (typeof value === "boolean") return value ? "はい" : "いいえ";
   if (typeof value === "object" && value !== null) return JSON.stringify(value);
@@ -736,6 +805,17 @@ function formatValue(
         : undefined;
     case "bytes":
       return typeof value === "number" ? [`${value.toLocaleString("ja-JP")}バイト`] : undefined;
+    case "conditions": {
+      if (!isRecord(value)) return undefined;
+      const known = Object.entries(conditionDefinitions).filter(([key]) => key in value);
+      if (known.length < Object.keys(value).length) return undefined;
+      const lines = known.map(([key, condition]) => {
+        const text = formatValue(value[key], condition, context);
+        return text ? `${condition.label}: ${text.join("、")}` : undefined;
+      });
+      if (lines.length === 0) return ["なし（すべての記録）"];
+      return lines.every((line) => line !== undefined) ? lines : undefined;
+    }
     case "count":
       return typeof value === "number" || typeof value === "string"
         ? [`${typeof value === "number" ? value.toLocaleString("ja-JP") : value}${type.unit ?? ""}`]
@@ -784,12 +864,15 @@ function formatValue(
         ? ["変更なし"]
         : value.map((change) => formatPunchChange(change, context) ?? "—");
     case "reconciliations": {
-      if (typeof value !== "object" || Array.isArray(value)) return undefined;
-      const lines = Object.entries(value as Record<string, unknown>).map(
-        ([status, total]) =>
-          `${(overtimeReconciliationLabels as Readonly<Record<string, string>>)[status] ?? "その他"} ${plain(total)}件`,
-      );
-      return lines.length > 0 ? lines : ["なし"];
+      if (!isRecord(value)) return undefined;
+      const known = reconciliationKeys.filter(([key]) => key in value);
+      // A difference without a name is set aside, which fails the coverage check, not merged.
+      if (known.length < Object.keys(value).length) return undefined;
+      return known.length > 0
+        ? known.map(
+            ([key, status]) => `${overtimeReconciliationLabels[status]} ${plain(value[key])}件`,
+          )
+        : ["なし"];
     }
     case "text":
       return typeof value === "string" || typeof value === "number"
@@ -876,11 +959,19 @@ export function auditReferenceIds(logs: readonly AuditLogShape[]): AuditReferenc
         ids.subjects.set(subjectType, set);
       }
     }
-    for (const [key, value] of Object.entries(log.metadata ?? {})) {
-      if (typeof value !== "string" || !UUID_PATTERN.test(value)) continue;
-      const kind = definitionFor(key, log)?.value.kind;
-      const target = kind ? referenceKinds[kind] : undefined;
+    const collect = (value: unknown, definition: FieldDefinition | undefined) => {
+      if (definition?.value.kind === "conditions" && isRecord(value)) {
+        for (const [key, condition] of Object.entries(conditionDefinitions)) {
+          collect(value[key], condition);
+        }
+        return;
+      }
+      if (typeof value !== "string" || !UUID_PATTERN.test(value)) return;
+      const target = definition ? referenceKinds[definition.value.kind] : undefined;
       if (target) ids[target].add(value);
+    };
+    for (const [key, value] of Object.entries(log.metadata ?? {})) {
+      collect(value, definitionFor(key, log));
     }
   }
   return ids;

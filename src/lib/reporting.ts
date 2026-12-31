@@ -1,10 +1,12 @@
 import { and, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 
+import { auditAboutEmployee } from "@/lib/audit-references";
+import type { AuditSearchConditions } from "@/lib/audit-search-filters";
 import type { AppDatabase } from "@/lib/db/client";
 import { addDays, monthDateRange, organizationLocalDateTimeToInstant } from "@/lib/time";
 import { unfinishedDayCondition } from "@/lib/attendance-closing";
 import { notLeftCondition } from "@/lib/employment";
-import { organizationToday } from "@/lib/organization-time";
+import { organizationTimezone, organizationToday } from "@/lib/organization-time";
 import {
   countLeaveDays,
   projectOperationalAttendanceMonth,
@@ -170,6 +172,8 @@ export function searchAuditLogs(
     entityId?: string;
     employeeId?: string;
     from?: Date;
+    /** Defaults to what the audit screen shows. */
+    limit?: number;
     organizationId: string;
     overtimeRequestKind?: "holiday_work" | "overtime";
     originalApproverUserId?: string;
@@ -186,11 +190,7 @@ export function searchAuditLogs(
   const conditions = [eq(auditLogs.organizationId, input.organizationId)];
   if (input.actorUserId) conditions.push(eq(auditLogs.actorUserId, input.actorUserId));
   if (input.entityId) conditions.push(eq(auditLogs.entityId, input.entityId));
-  if (input.employeeId) {
-    conditions.push(
-      sql`coalesce(${auditLogs.metadata} ->> 'targetEmployeeId', ${auditLogs.metadata} ->> 'employeeId') = ${input.employeeId}`,
-    );
-  }
+  if (input.employeeId) conditions.push(auditAboutEmployee(input.organizationId, input.employeeId));
   if (input.approvalOnly) conditions.push(sql`${auditLogs.action}::text LIKE 'approval_%'`);
   if (input.approvalRequestType)
     conditions.push(sql`${auditLogs.metadata} ->> 'requestType' = ${input.approvalRequestType}`);
@@ -247,10 +247,27 @@ export function searchAuditLogs(
     conditions.push(eq(auditLogs.action, input.action as typeof auditLogs.$inferSelect.action));
   if (input.from) conditions.push(gte(auditLogs.occurredAt, input.from));
   if (input.to) conditions.push(lt(auditLogs.occurredAt, input.to));
+  // Records of one transaction share their time, so the identifier fixes their order.
   return db
     .select()
     .from(auditLogs)
     .where(and(...conditions))
-    .orderBy(desc(auditLogs.occurredAt))
-    .limit(AUDIT_SEARCH_LIMIT);
+    .orderBy(desc(auditLogs.occurredAt), desc(auditLogs.id))
+    .limit(input.limit ?? AUDIT_SEARCH_LIMIT);
+}
+
+/** Records matching the conditions of the audit screen, newest first, with the timezone to read them in. */
+export async function findAuditLogs(
+  db: AppDatabase,
+  input: Readonly<{ conditions: AuditSearchConditions; limit?: number; organizationId: string }>,
+) {
+  const timezone = await organizationTimezone(db, input.organizationId);
+  const { from, to, ...conditions } = input.conditions;
+  const logs = await searchAuditLogs(db, {
+    ...conditions,
+    ...auditSearchPeriod({ from, to }, timezone),
+    limit: input.limit,
+    organizationId: input.organizationId,
+  });
+  return { logs, timezone };
 }

@@ -207,6 +207,88 @@ describe("audit detail rows", () => {
     expect(view.rows).toEqual([{ key: Object.keys(metadata)[0], label, lines: [days] }]);
   });
 
+  it("names each difference a closing records", () => {
+    const closing = (overtimeReconciliations: Record<string, number>) =>
+      log({
+        action: "attendance_month_closed",
+        entityId: unknownId,
+        entityType: "attendance_month",
+        metadata: { overtimeReconciliations },
+      });
+    const recorded = closing({
+      exceededRequest: 2,
+      noActual: 1,
+      unapprovedActual: 3,
+      underRequest: 4,
+      withinRequest: 5,
+    });
+    expect(auditDetailView(recorded, references, tokyo).rows).toEqual([
+      {
+        key: "overtimeReconciliations",
+        label: "残業申請との差異",
+        lines: ["申請超過 2件", "実績なし 1件", "未申請の実績 3件", "申請未満 4件", "申請内 5件"],
+      },
+    ]);
+    expect(auditLogDescriptionGaps(recorded)).toEqual([]);
+
+    // A difference added without a name fails the coverage check instead of reading as another.
+    const unnamed = closing({ exceededRequest: 2, somethingNew: 1 });
+    expect(auditLogDescriptionGaps(unnamed)).toEqual([
+      "metadata:attendance_month_closed.overtimeReconciliations",
+    ]);
+    expect(visibleText(auditDetailView(unnamed, references, tokyo))).toContain("somethingNew");
+  });
+
+  it("reads the conditions of an audit CSV by name", () => {
+    const exported = (conditions: Record<string, unknown>) =>
+      log({
+        action: "csv_exported",
+        entityId: null,
+        entityType: "audit-logs",
+        metadata: { conditions, kind: "audit-logs", rowCount: 312 },
+      });
+    const narrowed = exported({
+      action: "attendance_punched",
+      departmentId,
+      employeeId,
+      entityId: unknownId,
+      from: "2026-11-01",
+      submittedOnBehalf: false,
+      to: "2026-11-30",
+    });
+    expect(auditSubject(narrowed, references)).toEqual({ typeLabel: "監査ログ" });
+    expect(auditDetailView(narrowed, references, tokyo)).toEqual({
+      extra: [],
+      rows: [
+        { key: "kind", label: "対象データ", lines: ["監査ログ"] },
+        {
+          key: "conditions",
+          label: "出力条件",
+          lines: [
+            "開始日: 2026年11月1日(日)",
+            "終了日: 2026年11月30日(月)",
+            "操作: 打刻",
+            "対象従業員: 山田 太郎（退職）",
+            "申請時部署: 総務部",
+            "代理作成: 本人作成のみ",
+            "申請・対象のID: （識別子）",
+          ],
+        },
+        { key: "rowCount", label: "行数", lines: ["312行"] },
+      ],
+    });
+    expect(auditDetailView(exported({}), references, tokyo).rows[1].lines).toEqual([
+      "なし（すべての記録）",
+    ]);
+    const ids = auditReferenceIds([narrowed]);
+    expect([...ids.employeeIds]).toEqual([employeeId]);
+    expect([...ids.departmentIds]).toEqual([departmentId]);
+    // A condition without a label is set aside rather than dropped from the record.
+    expect(auditLogDescriptionGaps(exported({ brandNew: "1" }))).toEqual([
+      "metadata:csv_exported.conditions",
+    ]);
+  });
+
   it("names both approvers of a reassignment", () => {
     const view = auditDetailView(
       log({

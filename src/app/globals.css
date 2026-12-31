@@ -5838,6 +5838,14 @@ a:hover {
   justify-content: flex-end;
 }
 
+.audit-result {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: space-between;
+}
+
 .audit-result-count {
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
@@ -5916,4 +5924,429 @@ a:hover {
 /* An expanded detail makes the row tall; keep the other cells next to its top. */
 .ui-table tr:has(.audit-detail[open]) > td {
   vertical-align: top;
+}
+
+/*
+ * 出勤簿: a sheet of paper that looks the same on screen and in print. Sizes are in em of the
+ * sheet, so print only sets another base size. Only the 700 weight of the digit face is loaded
+ * elsewhere; the regular weight has a name of its own so that no other screen changes.
+ */
+@font-face {
+  font-display: swap;
+  font-family: "BIZ UDGothic Sheet";
+  font-style: normal;
+  font-weight: 400;
+  src: url("../../node_modules/@fontsource/biz-udgothic/files/biz-udgothic-latin-400-normal.woff2")
+    format("woff2");
+}
+
+.attendance-sheets-form .ui-button {
+  align-self: end;
+}
+
+.attendance-sheets-actions {
+  align-items: center;
+  display: flex;
+  gap: var(--space-4);
+  justify-content: space-between;
+}
+
+.attendance-sheets-actions p {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  margin: 0;
+  max-width: 44rem;
+}
+
+.attendance-sheets-actions .ui-button {
+  flex: none;
+}
+
+.attendance-sheets {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.attendance-sheet {
+  --sheet-digits: "BIZ UDGothic Sheet", var(--font-sans);
+  --sheet-rule: var(--color-border);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  min-width: 0;
+  padding: var(--space-6);
+}
+
+.attendance-sheet p,
+.attendance-sheet dl,
+.attendance-sheet dd {
+  margin: 0;
+}
+
+.attendance-sheet__header {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em 2em;
+  justify-content: space-between;
+  min-height: 4.8em;
+  padding-bottom: 1em;
+}
+
+.attendance-sheet__title {
+  align-items: baseline;
+  display: flex;
+  gap: 1.7em;
+}
+
+.attendance-sheet__title h2 {
+  font-size: 2em;
+  line-height: 1.2;
+}
+
+.attendance-sheet__title p {
+  font-size: 1.4em;
+}
+
+.attendance-sheet__state {
+  display: grid;
+  font-size: 0.94em;
+  justify-items: end;
+}
+
+.attendance-sheet__state strong {
+  font-size: 1.38em;
+  line-height: 1.3;
+  margin-bottom: 0.25em;
+  padding-block: 0.2em;
+}
+
+/* 紙でも色によらず読めるよう、枠と文字で示す */
+.attendance-sheet__state--open strong {
+  border: 2px solid var(--color-text);
+  padding: 0.05em 1em;
+}
+
+.attendance-sheet__person {
+  border-block: 1px solid var(--color-text);
+  display: grid;
+  grid-template-columns: 1.35fr 1.35fr 0.7fr 1.6fr;
+}
+
+.attendance-sheet__person > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 0.5em 0.7em;
+}
+
+.attendance-sheet__person > div + div {
+  border-left: 1px solid var(--sheet-rule);
+}
+
+.attendance-sheet dt {
+  color: var(--color-text-muted);
+  font-size: 0.82em;
+}
+
+.attendance-sheet__person dd {
+  font-size: 1.12em;
+}
+
+.attendance-sheet__person > div:last-child dd {
+  font-size: 1.29em;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.attendance-sheet__scroll {
+  margin-top: 1em;
+  overflow-x: auto;
+}
+
+.attendance-sheet table {
+  border-collapse: collapse;
+  min-width: 57em;
+  table-layout: fixed;
+  width: 100%;
+}
+
+.attendance-sheet__col-day {
+  width: 5.7em;
+}
+
+.attendance-sheet__col-status {
+  width: 8.7em;
+}
+
+.attendance-sheet__col-time {
+  width: 5em;
+}
+
+.attendance-sheet__col-duration {
+  width: 4.7em;
+}
+
+.attendance-sheet th,
+.attendance-sheet td {
+  padding: 0.15em 0.5em;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.attendance-sheet thead th {
+  border-bottom: 1px solid var(--color-text);
+  color: var(--color-text-muted);
+  font-size: 0.88em;
+  padding-bottom: 0.4em;
+}
+
+.attendance-sheet thead th:nth-child(n + 3):nth-child(-n + 9),
+.attendance-sheet td.attendance-sheet__number {
+  text-align: right;
+}
+
+.attendance-sheet tbody th,
+.attendance-sheet tbody td {
+  border-bottom: 1px solid var(--sheet-rule);
+  height: 2.05em;
+}
+
+.attendance-sheet tbody th {
+  font-family: var(--sheet-digits);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.attendance-sheet__number > span {
+  font-family: var(--sheet-digits);
+  font-size: 1.06em;
+  font-variant-numeric: tabular-nums;
+}
+
+.attendance-sheet .attendance-sheet__next-day {
+  font-family: var(--font-sans);
+  font-size: 0.78em;
+  margin-right: 0.1em;
+}
+
+.attendance-sheet tr[data-idle],
+.attendance-sheet tr[data-idle] th,
+.attendance-sheet td[data-zero] {
+  color: var(--color-text-muted);
+}
+
+.attendance-sheet tr[data-week-end] th,
+.attendance-sheet tr[data-week-end] td {
+  border-bottom-color: var(--color-text-muted);
+}
+
+.attendance-sheet .attendance-sheet__note,
+.attendance-sheet thead th:last-child {
+  padding-left: 1.3em;
+}
+
+.attendance-sheet__note > span {
+  font-size: 0.88em;
+}
+
+.attendance-sheet .attendance-sheet__note {
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.attendance-sheet .attendance-sheet__total th,
+.attendance-sheet .attendance-sheet__total td {
+  border-bottom: 1px solid var(--color-text);
+  border-top: 1px solid var(--color-text);
+  font-weight: 700;
+  height: 2.5em;
+}
+
+.attendance-sheet .attendance-sheet__total th {
+  font-family: var(--font-sans);
+  text-align: left;
+}
+
+.attendance-sheet__total .attendance-sheet__number > span {
+  font-family: var(--font-mono-digits);
+}
+
+.attendance-sheet__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em 3.3em;
+  padding-top: 0.8em;
+}
+
+.attendance-sheet__counts > div {
+  align-items: baseline;
+  display: flex;
+  gap: 0.8em;
+}
+
+.attendance-sheet__counts dt {
+  font-size: 0.94em;
+}
+
+.attendance-sheet__counts dd {
+  font-size: 1.12em;
+  font-weight: 700;
+}
+
+.attendance-sheet__footer {
+  color: var(--color-text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.82em;
+  gap: 0.3em 2.5em;
+  justify-content: space-between;
+  padding-top: 1.2em;
+}
+
+/* A4 is narrower than this breakpoint, so the cards are for screens only. */
+@media screen and (max-width: 48rem) {
+  .attendance-sheets-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .attendance-sheet {
+    padding: var(--space-4);
+  }
+
+  .attendance-sheet__state {
+    justify-items: start;
+  }
+
+  .attendance-sheet__person {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .attendance-sheet__person > div + div {
+    border-left: 0;
+    border-top: 1px solid var(--sheet-rule);
+  }
+
+  .attendance-sheet table,
+  .attendance-sheet tbody {
+    display: block;
+    min-width: 0;
+  }
+
+  .attendance-sheet colgroup,
+  .attendance-sheet thead {
+    display: none;
+  }
+
+  .attendance-sheet tbody tr {
+    border-bottom: 1px solid var(--sheet-rule);
+    display: grid;
+    gap: 0.2em 0.75em;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-block: 0.6em;
+  }
+
+  .attendance-sheet tr[data-week-end] {
+    border-bottom-color: var(--color-text-muted);
+  }
+
+  .attendance-sheet tbody th,
+  .attendance-sheet tbody td,
+  .attendance-sheet .attendance-sheet__total th,
+  .attendance-sheet .attendance-sheet__total td {
+    border: 0;
+    height: auto;
+    padding: 0;
+    text-align: left;
+  }
+
+  .attendance-sheet tbody th {
+    font-weight: 700;
+  }
+
+  .attendance-sheet tbody td.attendance-sheet__number,
+  .attendance-sheet .attendance-sheet__note {
+    align-items: baseline;
+    display: flex;
+    gap: 0.75em;
+    justify-content: space-between;
+    text-align: left;
+  }
+
+  .attendance-sheet .attendance-sheet__note,
+  .attendance-sheet .attendance-sheet__total th {
+    grid-column: 1 / -1;
+    padding-left: 0;
+  }
+
+  .attendance-sheet tbody td:empty {
+    display: none;
+  }
+
+  .attendance-sheet__number::before,
+  .attendance-sheet__note::before {
+    color: var(--color-text-muted);
+    content: attr(data-label);
+    flex: none;
+    font-size: 0.88em;
+    font-weight: 400;
+  }
+}
+
+@page attendance-sheet {
+  margin: 10mm;
+  size: A4 portrait;
+}
+
+@media print {
+  :root:has(.attendance-sheets),
+  body:has(.attendance-sheets) {
+    background: none;
+  }
+
+  /* Only the sheets are printed: no menus, conditions or buttons. */
+  .app-shell:has(.attendance-sheets) > :not(.app-content),
+  .app-content:has(.attendance-sheets) > :not(.attendance-sheets-page),
+  .attendance-sheets-page:has(.attendance-sheets) > :not(.attendance-sheets) {
+    display: none;
+  }
+
+  .app-shell:has(.attendance-sheets),
+  .attendance-sheets-page,
+  .attendance-sheets {
+    display: block;
+    margin: 0;
+    max-width: none;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .attendance-sheets {
+    page: attendance-sheet;
+  }
+
+  .attendance-sheet {
+    --sheet-rule: var(--color-border-strong);
+    background: none;
+    border: 0;
+    font-size: 8.5pt;
+    padding: 0;
+  }
+
+  .attendance-sheet:not(:last-child) {
+    break-after: page;
+  }
+
+  .attendance-sheet table {
+    min-width: 0;
+  }
+
+  .attendance-sheet__scroll {
+    overflow: visible;
+  }
+
+  .attendance-sheet tr {
+    break-inside: avoid;
+  }
 }

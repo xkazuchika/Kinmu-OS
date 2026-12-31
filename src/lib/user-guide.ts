@@ -14,7 +14,7 @@ export type GuideEntry = Readonly<{
   title: string;
 }>;
 
-export const GUIDE_VERSION = "0.13.0";
+export const GUIDE_VERSION = "0.14.0";
 export const GUIDE_ROOT = path.join(process.cwd(), "docs", "user-guide");
 
 export const guideCatalog = [
@@ -125,7 +125,7 @@ export const guideCatalog = [
   {
     slug: "reports-and-audit",
     title: "レポート・CSV・監査ログ",
-    description: "勤怠と残業の集計、CSV出力、操作履歴を確認します。",
+    description: "勤怠と残業の集計、CSV出力、出勤簿の印刷、操作履歴を確認します。",
     roles: ["owner", "hr_admin"],
     order: 60,
     file: "reports-and-audit.md",
